@@ -345,6 +345,7 @@ function renderBoard() {
       if (cell.special === "striped_h") specialClass = "special-striped-h";
       else if (cell.special === "striped_v") specialClass = "special-striped-v";
       else if (cell.special === "wrapped") specialClass = "special-wrapped";
+      else if (cell.special === "wrapped_armed") specialClass = "special-wrapped-armed";
       else if (cell.special === "bomb") specialClass = "special-bomb";
 
       tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${candy.bg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${cell.ice ? "ice-layer" : ""} ${cell.jelly ? "jelly-layer" : ""} ${specialClass}`;
@@ -360,10 +361,10 @@ function renderBoard() {
         const sp = document.createElement("span");
         sp.className = "absolute inset-y-0.5 w-1 bg-white/85 rounded-full shadow pointer-events-none";
         tileEl.appendChild(sp);
-      } else if (cell.special === "wrapped") {
+      } else if (cell.special === "wrapped" || cell.special === "wrapped_armed") {
         const sp = document.createElement("span");
         sp.className = "absolute top-0.5 left-1 text-[10px] drop-shadow";
-        sp.textContent = "💥";
+        sp.textContent = cell.special === "wrapped_armed" ? "🔥" : "🎁";
         tileEl.appendChild(sp);
       }
 
@@ -761,7 +762,7 @@ async function destroySetWithChainReaction(coordSet, combo) {
     } else if (cell.special === "striped_v") {
       spawnBeam(false, c);
       for (let i = 0; i < BOARD_SIZE; i++) queue.push(`${i},${c}`);
-    } else if (cell.special === "wrapped") {
+    } else if (cell.special === "wrapped" || cell.special === "wrapped_armed") {
       for (let dr = -1; dr <= 1; dr++) {
         for (let dc = -1; dc <= 1; dc++) {
           if (isValidCell(r + dr, c + dc)) queue.push(`${r + dr},${c + dc}`);
@@ -802,8 +803,13 @@ async function destroySetWithChainReaction(coordSet, combo) {
     }
 
     spawnParticles(r, c, color, idx === 0 ? `+${pts * processed.size}` : null);
-    cell.type = null;
-    cell.special = null;
+    if (cell.special === "wrapped") {
+      cell.special = "wrapped_armed";
+    } else {
+      cell.type = null;
+      cell.special = null;
+    }
+
     score += pts;
     idx++;
   });
@@ -863,6 +869,23 @@ async function applyGravityAndCascade(nextCombo) {
   const nextMatchData = analyzeMatches();
   if (nextMatchData.cells.length > 0) {
     await processMatchesCascade(nextMatchData, nextCombo);
+    return;
+  }
+
+  // Picu ledakan kedua untuk Wrapped Candy (fase wrapped_armed)
+  let secondBlastSet = new Set();
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (board[r][c].special === "wrapped_armed") {
+        secondBlastSet.add(`${r},${c}`);
+      }
+    }
+  }
+
+  if (secondBlastSet.size > 0) {
+    await sleep(180);
+    await destroySetWithChainReaction(secondBlastSet, nextCombo);
+    await applyGravityAndCascade(nextCombo + 1);
   }
 }
 
