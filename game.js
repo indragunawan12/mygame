@@ -72,6 +72,7 @@ let score = 0;
 let moves = 20;
 let collectedCount = 0;
 let iceRemaining = 0;
+let jellyRemaining = 0;
 let selectedTile = null;
 let isAnimating = false;
 let hintPair = null;
@@ -79,36 +80,65 @@ let hintTimer = null;
 let authMode = "login";
 
 // ==========================================
-// GENERATOR LEVEL BERVARIASI (UNLIMITED)
+// EFEK SUARA SINTETIS (TANPA FILE MP3 EKSTERNAL)
 // ==========================================
-function generateLevelConfig(lvl) {
-  const layoutType = lvl % 4; // 0: Penuh, 1: Sudut bolong, 2: Tengah bolong, 3: Berlian
-  const missionType = lvl % 3; // 0: Target Skor, 1: Hancurkan Lapisan Es, 2: Kumpulkan Permen Tertentu
-  const candyCount = lvl < 4 ? 5 : 6;
-  const baseMoves = Math.max(16, 26 - Math.floor(lvl / 8));
-
-  let holes = [];
-  if (layoutType === 1 && lvl > 1) {
-    holes = [[0,0],[0,7],[7,0],[7,7]];
-  } else if (layoutType === 2) {
-    holes = [[3,3],[3,4],[4,3],[4,4]];
-  } else if (layoutType === 3) {
-    holes = [[0,0],[0,1],[1,0],[0,6],[0,7],[1,7],[6,0],[7,0],[7,1],[6,7],[7,6],[7,7]];
-  }
-
-  return {
-    level: lvl,
-    moves: baseMoves,
-    candyTypes: candyCount,
-    holes: holes,
-    type: missionType,
-    targetScore: 1000 + (lvl - 1) * 450,
-    targetCandy: lvl % candyCount,
-    targetCandyCount: 15 + Math.floor(lvl * 1.8),
-    iceCount: Math.min(24, 6 + Math.floor(lvl * 1.2))
-  };
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playPopSound(combo = 1) {
+  try {
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "triangle";
+    const baseFreq = 360 + Math.min(combo, 6) * 95;
+    osc.frequency.setValueAtTime(baseFreq, audioCtx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, audioCtx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.14, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.15);
+  } catch (e) {}
 }
 
+// ==========================================
+// EFEK PARTIKEL PECAHAN & SKOR MELAYANG
+// ==========================================
+function spawnParticles(r, c, colorHex, labelText = null) {
+  const boardEl = document.getElementById("board");
+  const rect = boardEl.getBoundingClientRect();
+  const cellW = rect.width / BOARD_SIZE;
+  const cellH = rect.height / BOARD_SIZE;
+  const centerX = rect.left + (c + 0.5) * cellW;
+  const centerY = rect.top + (r + 0.5) * cellH;
+
+  for (let i = 0; i < 7; i++) {
+    const p = document.createElement("div");
+    p.className = "particle";
+    const size = 6 + Math.random() * 6;
+    const angle = (Math.PI * 2 * i) / 7 + Math.random() * 0.4;
+    const dist = 28 + Math.random() * 34;
+    p.style.width = `${size}px`;
+    p.style.height = `${size}px`;
+    p.style.background = colorHex;
+    p.style.left = `${centerX}px`;
+    p.style.top = `${centerY}px`;
+    p.style.setProperty("--tx", `${Math.cos(angle) * dist}px`);
+    p.style.setProperty("--ty", `${Math.sin(angle) * dist}px`);
+    document.body.appendChild(p);
+    setTimeout(() => p.remove(), 560);
+  }
+
+  if (labelText) {
+    const lbl = document.createElement("div");
+    lbl.className = "floating-score";
+    lbl.textContent = labelText;
+    lbl.style.left = `${centerX - 18}px`;
+    lbl.style.top = `${centerY - 10}px`;
+    document.body.appendChild(lbl);
+    setTimeout(() => lbl.remove(), 760);
+  }
+}
 // ==========================================
 // PENYIMPANAN LOKAL (CACHE) & CLOUD SYNC
 // ==========================================
@@ -166,11 +196,12 @@ async function syncToCloud() {
 // ==========================================
 function startLevel(lvl) {
   currentLevel = lvl;
-  levelConfig = generateLevelConfig(lvl);
+  levelConfig = getLevelConfig(lvl);
   score = 0;
   moves = levelConfig.moves;
   collectedCount = 0;
   iceRemaining = 0;
+  jellyRemaining = 0;
   selectedTile = null;
   hintPair = null;
   isAnimating = false;
@@ -196,11 +227,12 @@ function startLevel(lvl) {
         if (!matchLeft && !matchUp) validTypes.push(t);
       }
       const chosenType = validTypes[Math.floor(Math.random() * validTypes.length)];
-      board[r][c] = { type: chosenType, ice: false };
+      board[r][c] = { type: chosenType, ice: false, jelly: false, isNew: true };
     }
   }
 
-  if (levelConfig.type === 1) {
+  // Rintangan Es (ice) atau Jelly (jelly)
+  if (levelConfig.type === "ice" || levelConfig.type === "jelly") {
     let candidates = [];
     for (let r = 0; r < BOARD_SIZE; r++) {
       for (let c = 0; c < BOARD_SIZE; c++) {
@@ -208,11 +240,17 @@ function startLevel(lvl) {
       }
     }
     candidates.sort(() => Math.random() - 0.5);
-    const iceTarget = Math.min(levelConfig.iceCount, candidates.length);
-    for (let i = 0; i < iceTarget; i++) {
+    const count = levelConfig.type === "ice" ? levelConfig.iceCount : levelConfig.jellyCount;
+    const target = Math.min(count, candidates.length);
+    for (let i = 0; i < target; i++) {
       const [ir, ic] = candidates[i];
-      board[ir][ic].ice = true;
-      iceRemaining++;
+      if (levelConfig.type === "ice") {
+        board[ir][ic].ice = true;
+        iceRemaining++;
+      } else {
+        board[ir][ic].jelly = true;
+        jellyRemaining++;
+      }
     }
   }
 
@@ -239,18 +277,30 @@ function renderBoard() {
         continue;
       }
 
+      if (!cell || cell.type === -1 || cell.type === null) {
+        tileEl.className = "w-full h-full rounded-xl opacity-0 pointer-events-none";
+        boardEl.appendChild(tileEl);
+        continue;
+      }
+
       const candy = CANDIES[cell.type];
       const isSelected = selectedTile && selectedTile.r === r && selectedTile.c === c;
       const isHint = playerState.hintEnabled && hintPair &&
         ((hintPair[0].r === r && hintPair[0].c === c) || (hintPair[1].r === r && hintPair[1].c === c));
 
-      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${candy.bg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${cell.ice ? "ice-layer" : ""}`;
+      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${candy.bg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${cell.ice ? "ice-layer" : ""} ${cell.jelly ? "jelly-layer" : ""}`;
       tileEl.textContent = candy.icon;
+      cell.isNew = false;
 
       if (cell.ice) {
         const badge = document.createElement("span");
-        badge.className = "absolute top-0.5 right-1 text-[9px] font-bold text-sky-200";
+        badge.className = "absolute top-0.5 right-1 text-[10px] drop-shadow";
         badge.textContent = "❄️";
+        tileEl.appendChild(badge);
+      } else if (cell.jelly) {
+        const badge = document.createElement("span");
+        badge.className = "absolute bottom-0.5 right-1 text-[9px] drop-shadow";
+        badge.textContent = "🍯";
         tileEl.appendChild(badge);
       }
 
@@ -407,12 +457,18 @@ function findAllMatches() {
   });
 }
 
+const PARTICLE_COLORS = ["#fb7185", "#facc15", "#4ade80", "#38bdf8", "#c084fc", "#fb923c"];
+
 async function processMatchesCascade(matches, combo) {
   if (combo > 1) showCombo(combo);
+  playPopSound(combo);
 
-  matches.forEach(({ r, c }) => {
+  matches.forEach(({ r, c }, idx) => {
     const cell = board[r][c];
-    if (levelConfig.type === 2 && cell.type === levelConfig.targetCandy) {
+    const color = cell.ice ? "#7dd3fc" : PARTICLE_COLORS[cell.type] || "#ffffff";
+    const pts = 30 * combo;
+
+    if (levelConfig.type === "collect" && cell.type === levelConfig.targetCandy) {
       collectedCount++;
     }
     if (cell.ice) {
@@ -420,8 +476,15 @@ async function processMatchesCascade(matches, combo) {
       iceRemaining = Math.max(0, iceRemaining - 1);
       score += 50;
     }
+    if (cell.jelly) {
+      cell.jelly = false;
+      jellyRemaining = Math.max(0, jellyRemaining - 1);
+      score += 40;
+    }
+
+    spawnParticles(r, c, color, idx === 0 ? `+${pts * matches.length}` : null);
     cell.type = null;
-    score += 30 * combo;
+    score += pts;
   });
 
   updateMissionUI();
@@ -440,8 +503,10 @@ async function processMatchesCascade(matches, combo) {
       if (board[r][c].type === -1) continue;
       if (idx < validCells.length) {
         board[r][c].type = validCells[idx++];
+        board[r][c].isNew = true;
       } else {
         board[r][c].type = Math.floor(Math.random() * levelConfig.candyTypes);
+        board[r][c].isNew = true;
       }
     }
   }
@@ -559,20 +624,29 @@ function shuffleBoard() {
 function updateMissionUI() {
   document.getElementById("movesLeft").textContent = moves;
   document.getElementById("currentScore").textContent = score.toLocaleString("id-ID");
+  document.getElementById("missionTitle").textContent = levelConfig.name || `Level ${currentLevel}`;
 
   const descEl = document.getElementById("missionDesc");
+  const badgeEl = document.getElementById("missionTargetBadge");
   const barEl = document.getElementById("missionProgress");
   let pct = 0;
 
-  if (levelConfig.type === 0) {
+  if (levelConfig.type === "score") {
+    badgeEl.textContent = "🎯";
     descEl.textContent = `Capai ${levelConfig.targetScore.toLocaleString("id-ID")} Poin`;
     pct = Math.min(100, (score / levelConfig.targetScore) * 100);
-  } else if (levelConfig.type === 1) {
-    descEl.textContent = `Hancurkan Semua Es (Sisa: ${iceRemaining} ❄️)`;
+  } else if (levelConfig.type === "ice") {
+    badgeEl.textContent = "❄️";
+    descEl.textContent = `Pecahkan Blok Es (Sisa: ${iceRemaining})`;
     pct = Math.min(100, ((levelConfig.iceCount - iceRemaining) / levelConfig.iceCount) * 100);
+  } else if (levelConfig.type === "jelly") {
+    badgeEl.textContent = "🍯";
+    descEl.textContent = `Bersihkan Jelly Emas (Sisa: ${jellyRemaining})`;
+    pct = Math.min(100, ((levelConfig.jellyCount - jellyRemaining) / levelConfig.jellyCount) * 100);
   } else {
     const icon = CANDIES[levelConfig.targetCandy].icon;
     const rem = Math.max(0, levelConfig.targetCandyCount - collectedCount);
+    badgeEl.textContent = icon;
     descEl.textContent = `Kumpulkan ${levelConfig.targetCandyCount} ${icon} (Sisa: ${rem})`;
     pct = Math.min(100, (collectedCount / levelConfig.targetCandyCount) * 100);
   }
@@ -582,9 +656,10 @@ function updateMissionUI() {
 
 function checkGameState() {
   let isWin = false;
-  if (levelConfig.type === 0 && score >= levelConfig.targetScore) isWin = true;
-  if (levelConfig.type === 1 && iceRemaining === 0) isWin = true;
-  if (levelConfig.type === 2 && collectedCount >= levelConfig.targetCandyCount) isWin = true;
+  if (levelConfig.type === "score" && score >= levelConfig.targetScore) isWin = true;
+  if (levelConfig.type === "ice" && iceRemaining === 0) isWin = true;
+  if (levelConfig.type === "jelly" && jellyRemaining === 0) isWin = true;
+  if (levelConfig.type === "collect" && collectedCount >= levelConfig.targetCandyCount) isWin = true;
 
   if (isWin) {
     const bonus = moves * 60;
