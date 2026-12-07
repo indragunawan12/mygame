@@ -154,12 +154,18 @@
     <div class="flex items-center gap-1.5">
       <!-- Tombol Install PWA (Muncul otomatis jika didukung browser) -->
       <button id="installBtn" onclick="installPWA()" class="hidden px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold transition">
-        📲 Install
+        📲
       </button>
-      <button onclick="openLevelModal()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition">
+      <button onclick="restartLevel()" title="Ulangi Level" class="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
+        🔄
+      </button>
+      <button onclick="openLevelModal()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
         Lv <span id="headerLevel" class="text-amber-400">1</span>
       </button>
-      <button id="authBtn" onclick="openAuthModal()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold shadow transition">
+      <button onclick="openSettingsModal()" title="Pengaturan" class="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
+        ⚙️
+      </button>
+      <button id="authBtn" onclick="openAuthModal()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold shadow transition active:scale-95">
         Login
       </button>
     </div>
@@ -189,17 +195,10 @@
         <div id="missionProgress" class="bg-gradient-to-r from-emerald-400 to-cyan-400 h-full transition-all duration-300" style="width: 0%"></div>
       </div>
 
-      <!-- Score & Hint Toggle -->
+      <!-- Score -->
       <div class="flex items-center justify-between pt-1 border-t border-white/10 text-xs">
-        <div class="flex gap-3">
-          <span class="text-slate-400">Skor: <strong id="currentScore" class="text-white">0</strong></span>
-          <span class="text-slate-400">Rekor: <strong id="highScore" class="text-amber-400">0</strong></span>
-        </div>
-
-        <button id="hintToggleBtn" onclick="toggleHint()" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold transition">
-          <span id="hintDot" class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
-          <span id="hintText">Penunjuk: ON</span>
-        </button>
+        <span class="text-slate-400">Skor: <strong id="currentScore" class="text-white">0</strong></span>
+        <span class="text-slate-400">Rekor: <strong id="highScore" class="text-amber-400">0</strong></span>
       </div>
     </div>
 
@@ -213,14 +212,7 @@
       </div>
     </div>
 
-    <!-- Bottom Quick Controls -->
-    <div class="flex justify-between items-center text-xs text-slate-400 px-1">
-      <button onclick="restartLevel()" class="hover:text-white transition flex items-center gap-1">
-        🔄 Ulangi Level
-      </button>
-      <span id="boardHintInfo" class="text-sky-400/90">💡 Ikuti permata berkedip biru</span>
-    </div>
-  </main>
+    </main>
 
   <!-- Modal Result (Win / Lose) -->
   <div id="resultModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
@@ -278,8 +270,60 @@
     </div>
   </div>
 
+  <!-- Modal Pengaturan & Tentang Game -->
+  <div id="settingsModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="glass max-w-sm w-full rounded-3xl p-5 flex flex-col gap-3 border border-white/20 max-h-[82vh]">
+      <div class="flex justify-between items-center pb-2 border-b border-white/10 shrink-0">
+        <h2 class="text-lg font-extrabold">⚙️ Pengaturan</h2>
+        <button onclick="closeSettingsModal()" class="text-slate-400 hover:text-white text-lg">✕</button>
+      </div>
+
+      <!-- List Item Pengaturan (Mudah ditambah nanti) -->
+      <div id="settingsList" class="overflow-y-auto space-y-3 pr-1 py-1 text-xs">
+        
+        <!-- 1. Toggle Penunjuk Langkah -->
+        <div class="flex items-center justify-between p-3.5 rounded-2xl bg-white/5 border border-white/10">
+          <div>
+            <p class="font-bold text-sm text-white">💡 Penunjuk Langkah</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Tampilkan kedip biru pada permata yang bisa digeser</p>
+          </div>
+          <button id="settingsHintToggle" onclick="toggleHint()" class="relative w-12 h-7 rounded-full bg-sky-500 transition-colors p-1 shrink-0">
+            <span id="settingsHintKnob" class="block w-5 h-5 rounded-full bg-white shadow transform translate-x-5 transition-transform"></span>
+          </button>
+        </div>
+
+        <!-- 2. Tentang Game -->
+        <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
+          <h3 class="font-extrabold text-sm text-amber-300">📖 Tentang Game</h3>
+          
+          <div class="space-y-1 text-[11px] text-slate-300 leading-relaxed">
+            <p class="font-bold text-white">Cara Bermain:</p>
+            <p>• Geser (slide) atau ketuk dua permata bersebelahan untuk mencocokkan minimal <b>3 permata sama</b>.</p>
+            <p>• Selesaikan target misi tiap level sebelum sisa langkah habis.</p>
+          </div>
+
+          <div class="border-t border-white/10 pt-2 space-y-1.5 text-[11px] text-slate-300">
+            <p class="font-bold text-white">Permen Spesial:</p>
+            <p>• <b class="text-sky-300">4 Sebaris (Striped):</b> Menyapu bersih 1 baris atau 1 kolom penuh.</p>
+            <p>• <b class="text-amber-300">5 Bentuk L / T (Wrapped):</b> Meledak <b>2 kali</b> di area 3×3 sekitarnya.</p>
+            <p>• <b class="text-pink-300">5 Sebaris Lurus (Color Bomb 🌈):</b> Tukar dengan warna apa saja untuk menghancurkan semua permata warna tersebut.</p>
+          </div>
+
+          <div class="border-t border-white/10 pt-2 space-y-1 text-[11px] text-slate-300">
+            <p class="font-bold text-white">Kombinasi Spesial (Tukar 2 Spesial):</p>
+            <p>• <b>Striped + Striped:</b> Hancurkan 1 baris & 1 kolom sekaligus (+).</p>
+            <p>• <b>Striped + Wrapped:</b> Ledakan raksasa 3 baris & 3 kolom.</p>
+            <p>• <b>Wrapped + Wrapped:</b> Ledakan besar area 5×5.</p>
+            <p>• <b>Color Bomb + Striped/Wrapped:</b> Ubah semua warna yang ditukar jadi permen spesial lalu meledak!</p>
+            <p>• <b>Color Bomb + Color Bomb:</b> Bersihkan seluruh papan seketika.</p>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
   <script src="levels.js"></script>
   <script src="game.js"></script>
-</body>
 </body>
 </html>
