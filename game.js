@@ -346,6 +346,7 @@ function renderBoard() {
       else if (cell.special === "striped_v") specialClass = "special-striped-v";
       else if (cell.special === "wrapped") specialClass = "special-wrapped";
       else if (cell.special === "wrapped_armed") specialClass = "special-wrapped-armed";
+      else if (cell.special === "fish") specialClass = "special-fish";
       else if (cell.special === "bomb") specialClass = "special-bomb";
 
       tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${candy.bg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${cell.ice ? "ice-layer" : ""} ${cell.jelly ? "jelly-layer" : ""} ${specialClass}`;
@@ -365,6 +366,11 @@ function renderBoard() {
         const sp = document.createElement("span");
         sp.className = "absolute top-0.5 left-1 text-[10px] drop-shadow";
         sp.textContent = cell.special === "wrapped_armed" ? "🔥" : "🎁";
+        tileEl.appendChild(sp);
+      } else if (cell.special === "fish") {
+        const sp = document.createElement("span");
+        sp.className = "absolute top-0.5 left-1 text-[10px] drop-shadow";
+        sp.textContent = "🚀";
         tileEl.appendChild(sp);
       }
 
@@ -631,6 +637,26 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB) {
         for (let dc = -2; dc <= 2; dc++) addCoord(r2 + dr, c2 + dc);
       }
     }
+    // Fish + Fish -> 3 Roket Pencari Target sekaligus!
+    else if (spA === "fish" && spB === "fish") {
+      showCombo("TRIPLE ROCKET!");
+      const targets = pickSmartTargets(3, toDestroy);
+      targets.forEach(t => {
+        spawnParticles(t.r, t.c, "#34d399", "🚀");
+        addCoord(t.r, t.c);
+      });
+    }
+    // Fish + Striped / Wrapped -> Roket bawa efek ledakan ke target!
+    else if (spA === "fish" || spB === "fish") {
+      const otherSp = spA === "fish" ? spB : spA;
+      showCombo("ROCKET BLAST!");
+      const targets = pickSmartTargets(1, toDestroy);
+      targets.forEach(t => {
+        board[t.r][t.c].special = otherSp;
+        spawnParticles(t.r, t.c, "#34d399", "🚀");
+        addCoord(t.r, t.c);
+      });
+    }
   } else {
     return false;
   }
@@ -724,14 +750,45 @@ function analyzeMatches() {
     if (g.cells.length === 4 && !g.cells.some(cell => usedInSpecial.has(`${cell.r},${cell.c}`))) {
       const pivot = pickPivotCell(g.cells);
       specialSpawns.push({ r: pivot.r, c: pivot.c, type: g.type, special: "striped_v" });
+      g.cells.forEach(cell => usedInSpecial.add(`${cell.r},${cell.c}`));
     }
   });
   vGroups.forEach(g => {
     if (g.cells.length === 4 && !g.cells.some(cell => usedInSpecial.has(`${cell.r},${cell.c}`))) {
       const pivot = pickPivotCell(g.cells);
       specialSpawns.push({ r: pivot.r, c: pivot.c, type: g.type, special: "striped_h" });
+      g.cells.forEach(cell => usedInSpecial.add(`${cell.r},${cell.c}`));
     }
   });
+
+  // 4. Cek Bentuk Persegi 2x2 -> Roket Pencari Target (Fish)
+  for (let r = 0; r < BOARD_SIZE - 1; r++) {
+    for (let c = 0; c < BOARD_SIZE - 1; c++) {
+      const t = board[r][c].type;
+      if (t === -1 || t === null || board[r][c].special === "bomb") continue;
+
+      const squareCells = [
+        { r, c },
+        { r, c: c + 1 },
+        { r: r + 1, c },
+        { r: r + 1, c: c + 1 }
+      ];
+
+      const isSquareMatch = squareCells.every(
+        sc => board[sc.r][sc.c].type === t && board[sc.r][sc.c].special !== "bomb"
+      );
+
+      if (isSquareMatch) {
+        squareCells.forEach(sc => matchedSet.add(`${sc.r},${sc.c}`));
+        const alreadySpecial = squareCells.some(sc => usedInSpecial.has(`${sc.r},${sc.c}`));
+        if (!alreadySpecial) {
+          const pivot = pickPivotCell(squareCells);
+          specialSpawns.push({ r: pivot.r, c: pivot.c, type: t, special: "fish" });
+          squareCells.forEach(sc => usedInSpecial.add(`${sc.r},${sc.c}`));
+        }
+      }
+    }
+  }
 
   const cells = Array.from(matchedSet).map(str => {
     const [r, c] = str.split(",").map(Number);
@@ -739,6 +796,34 @@ function analyzeMatches() {
   });
 
   return { cells, specialSpawns };
+}
+
+// Cari target prioritas misi untuk Roket Persegi (Es > Jelly > Permen Target > Acak)
+function pickSmartTargets(count = 1, excludeSet = new Set()) {
+  let priority = [];
+  let fallback = [];
+
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const key = `${r},${c}`;
+      const cell = board[r][c];
+      if (!cell || cell.type === -1 || cell.type === null || excludeSet.has(key)) continue;
+
+      if (
+        (levelConfig.type === "ice" && cell.ice) ||
+        (levelConfig.type === "jelly" && cell.jelly) ||
+        (levelConfig.type === "collect" && cell.type === levelConfig.targetCandy)
+      ) {
+        priority.push({ r, c });
+      } else {
+        fallback.push({ r, c });
+      }
+    }
+  }
+
+  priority.sort(() => Math.random() - 0.5);
+  fallback.sort(() => Math.random() - 0.5);
+  return [...priority, ...fallback].slice(0, count);
 }
 
 function pickPivotCell(cells) {
@@ -786,6 +871,12 @@ async function destroySetWithChainReaction(coordSet, combo) {
           if (isValidCell(r + dr, c + dc)) queue.push(`${r + dr},${c + dc}`);
         }
       }
+    } else if (cell.special === "fish") {
+      const targets = pickSmartTargets(1, processed);
+      targets.forEach(t => {
+        spawnParticles(t.r, t.c, "#34d399", "🚀");
+        queue.push(`${t.r},${t.c}`);
+      });
     } else if (cell.special === "bomb") {
       const randColor = Math.floor(Math.random() * levelConfig.candyTypes);
       for (let rr = 0; rr < BOARD_SIZE; rr++) {
