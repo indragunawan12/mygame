@@ -2,6 +2,7 @@ const CACHE_NAME = 'mygame-pwa-v1';
 const ASSETS = [
   './',
   './index.html',
+  './levels.js',
   './game.js',
   './manifest.json',
   './icon.svg'
