@@ -1,12 +1,15 @@
 {
+  "id": "./index.html",
   "name": "",
   "short_name": "MyGame",
-  "description": "Game puzzle match-3 seru dengan ratusan level bervariasi dan cloud save.",
+  "description": "Game puzzle match-3 seru dengan ratusan level bervariasi.",
   "start_url": "./index.html",
+  "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#09090b",
   "theme_color": "#1e1b4b",
+  "prefer_related_applications": false,
   "icons": [
     {
       "src": "./icon.svg",
