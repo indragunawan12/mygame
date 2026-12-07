@@ -738,6 +738,8 @@ function findAllMatches() {
   return analyzeMatches().cells;
 }
 
+const PARTICLE_COLORS = ["#fb7185", "#facc15", "#4ade80", "#38bdf8", "#c084fc", "#fb923c"];
+
 // Reaksi Berantai Ledakan Permen Spesial
 async function destroySetWithChainReaction(coordSet, combo) {
   let queue = Array.from(coordSet);
@@ -900,8 +902,9 @@ function findValidMove() {
         if (matches.length > 0) {
           let movePriority = matches.length;
           matches.forEach(m => {
-            if (levelConfig.type === 1 && board[m.r][m.c].ice) movePriority += 5;
-            if (levelConfig.type === 2 && board[m.r][m.c].type === levelConfig.targetCandy) movePriority += 4;
+            if (levelConfig.type === "ice" && board[m.r][m.c].ice) movePriority += 5;
+            if (levelConfig.type === "jelly" && board[m.r][m.c].jelly) movePriority += 5;
+            if (levelConfig.type === "collect" && board[m.r][m.c].type === levelConfig.targetCandy) movePriority += 4;
           });
 
           if (movePriority > maxScore) {
