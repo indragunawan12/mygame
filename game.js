@@ -159,12 +159,61 @@ function saveLocalState() {
   localStorage.setItem("mygame_save_v1", JSON.stringify(playerState));
 }
 
+// Simpan kondisi papan saat ini agar bisa langsung lanjut saat refresh/keluar app
+function saveBoardSession() {
+  if (!board || board.length === 0) return;
+  const sessionData = {
+    currentLevel,
+    board,
+    score,
+    moves,
+    collectedCount,
+    iceRemaining,
+    jellyRemaining
+  };
+  localStorage.setItem("mygame_active_board_v1", JSON.stringify(sessionData));
+}
+
+function clearBoardSession() {
+  localStorage.removeItem("mygame_active_board_v1");
+}
+
+function resumeOrStartLevel() {
+  const savedSession = localStorage.getItem("mygame_active_board_v1");
+  if (savedSession) {
+    try {
+      const s = JSON.parse(savedSession);
+      if (s && s.board && s.board.length === BOARD_SIZE && s.moves > 0) {
+        currentLevel = s.currentLevel;
+        levelConfig = getLevelConfig(currentLevel);
+        board = s.board;
+        score = s.score;
+        moves = s.moves;
+        collectedCount = s.collectedCount || 0;
+        iceRemaining = s.iceRemaining || 0;
+        jellyRemaining = s.jellyRemaining || 0;
+        selectedTile = null;
+        hintPair = null;
+        isAnimating = false;
+
+        document.getElementById("headerLevel").textContent = currentLevel;
+        document.getElementById("missionLvlNum").textContent = currentLevel;
+        updateMissionUI();
+        renderBoard();
+        scheduleHint();
+        return;
+      }
+    } catch (e) {}
+  }
+  startLevel(currentLevel);
+}
+
 async function syncToCloud() {
   saveLocalState();
   if (!playerState.username || !playerState.passwordHash || GAS_URL.includes("MASUKKAN_URL")) return;
 
-  const statusEl = document.getElementById("syncStatus");
-  statusEl.textContent = "Menyimpan ke Sheets...";
+ const statusEl = document.getElementById("syncStatus");
+  statusEl.textContent = "Menyimpan progres...";
   statusEl.className = "text-[11px] text-amber-400 mt-0.5";
 
   try {
@@ -183,12 +232,12 @@ async function syncToCloud() {
     });
     const data = await res.json();
     if (data.status === "success") {
-      statusEl.textContent = `Cloud Sync: @${playerState.username}`;
+      statusEl.textContent = `Halo, @${playerState.username}`;
       statusEl.className = "text-[11px] text-emerald-400 mt-0.5";
     }
   } catch (err) {
-    statusEl.textContent = "Offline (Tersimpan di Cache)";
-    statusEl.className = "text-[11px] text-rose-400 mt-0.5";
+    statusEl.textContent = `Halo, @${playerState.username}`;
+    statusEl.className = "text-[11px] text-slate-400 mt-0.5";
   }
 }
 
@@ -259,6 +308,7 @@ function startLevel(lvl) {
 
   updateMissionUI();
   renderBoard();
+  saveBoardSession();
   scheduleHint();
 }
 
@@ -459,6 +509,7 @@ function finishTurn() {
     renderBoard();
   }
   isAnimating = false;
+  saveBoardSession();
   checkGameState();
   if (moves > 0) scheduleHint();
 }
@@ -969,6 +1020,7 @@ function checkGameState() {
   if (levelConfig.type === "collect" && collectedCount >= levelConfig.targetCandyCount) isWin = true;
 
   if (isWin) {
+    clearBoardSession();
     const bonus = moves * 60;
     const finalScore = score + bonus;
     score = finalScore;
@@ -990,6 +1042,7 @@ function checkGameState() {
     document.getElementById("nextLevelBtn").classList.remove("hidden");
     showResultModal();
   } else if (moves <= 0) {
+    clearBoardSession();
     document.getElementById("resultIcon").textContent = "😢";
     document.getElementById("resultTitle").textContent = "Langkah Habis!";
     document.getElementById("resultSub").textContent = "Coba lagi dengan bantuan Penunjuk langkah!";
@@ -1021,11 +1074,11 @@ function updateHeaderUI() {
 
   if (playerState.username) {
     authBtn.textContent = `@${playerState.username}`;
-    statusEl.textContent = `Cloud Sync: @${playerState.username}`;
+    statusEl.textContent = `Halo, @${playerState.username}`;
     statusEl.className = "text-[11px] text-emerald-400 mt-0.5";
   } else {
     authBtn.textContent = "Login";
-    statusEl.textContent = "Mode Tamu (Cache Lokal)";
+    statusEl.textContent = "Main sebagai Tamu";
     statusEl.className = "text-[11px] text-slate-400 mt-0.5";
   }
 }
@@ -1104,13 +1157,13 @@ async function handleAuthSubmit(e) {
   const rawPassword = document.getElementById("authPass").value.trim();
 
   if (GAS_URL.includes("MASUKKAN_URL")) {
-    feedback.textContent = "Error: URL Google Apps Script belum dipasang di game.js!";
+    feedback.textContent = "Layanan akun sedang tidak tersedia.";
     feedback.className = "text-xs text-rose-400";
     feedback.classList.remove("hidden");
     return;
   }
 
-  feedback.textContent = "Mengenkripsi password & menghubungkan...";
+  feedback.textContent = "Memproses...";
   feedback.className = "text-xs text-sky-400";
   feedback.classList.remove("hidden");
 
@@ -1176,4 +1229,4 @@ function sleep(ms) {
 // START GAME
 // ==========================================
 loadLocalState();
-startLevel(currentLevel);
+resumeOrStartLevel();
