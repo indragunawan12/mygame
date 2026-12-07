@@ -232,7 +232,8 @@ function renderBoard() {
       const cell = board[r][c];
       const tileEl = document.createElement("div");
 
-      if (cell.type === -1) {
+      // Jika lubang (hole) atau sedang kosong (null) saat animasi hancur
+      if (!cell || cell.type === -1 || cell.type === null) {
         tileEl.className = "w-full h-full rounded-xl opacity-0 pointer-events-none";
         boardEl.appendChild(tileEl);
         continue;
@@ -258,7 +259,6 @@ function renderBoard() {
     }
   }
 }
-
 // ==========================================
 // KONTROL SWIPE & TAP
 // ==========================================
