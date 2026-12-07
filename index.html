@@ -137,42 +137,105 @@
       0% { opacity: 1; transform: scale(1); }
       100% { opacity: 0; transform: scale(1.35); }
     }
+    @keyframes logoFloat {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-8px) rotate(2deg); }
+    }
+    .logo-float {
+      animation: logoFloat 3.2s ease-in-out infinite;
+    }
   </style>
 </head>
-<body class="min-h-screen flex flex-col items-center justify-between p-3 sm:p-5">
+<body class="min-h-screen flex flex-col items-center justify-center p-3 sm:p-5">
 
-  <!-- Top Navbar -->
-  <header class="w-full max-w-md glass rounded-2xl p-3 flex items-center justify-between gap-2">
-    <div class="flex items-center gap-2.5">
-      <img src="icon.svg" alt="MyGame Icon" class="w-9 h-9 rounded-xl shadow-lg" />
-      <div>
-        <h1 class="text-sm font-extrabold tracking-tight leading-none">MyGame</h1>
-        <p id="syncStatus" class="text-[11px] text-slate-400 mt-0.5">Main sebagai Tamu</p>
+  <!-- ========================================== -->
+  <!-- 1. LAYAR OPENING / HOME SCREEN             -->
+  <!-- ========================================== -->
+  <section id="homeScreen" class="w-full max-w-md flex flex-col items-center justify-between min-h-[88vh] py-4">
+    <!-- Top Bar Home: Akun & Install -->
+    <div class="w-full flex items-center justify-between gap-2">
+      <button id="authBtn" onclick="openAuthModal()" class="glass px-3.5 py-2 rounded-2xl hover:bg-white/10 text-xs font-bold flex items-center gap-2 transition active:scale-95">
+        <span>👤</span>
+        <span id="authBtnLabel">Login</span>
+      </button>
+
+      <div class="flex items-center gap-2">
+        <button id="installBtn" onclick="installPWA()" class="hidden px-3 py-2 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold transition active:scale-95">
+          📲 Install
+        </button>
+        <button onclick="openSettingsModal()" title="Pengaturan" class="glass p-2.5 rounded-2xl hover:bg-white/10 text-sm transition active:scale-95">
+          ⚙️
+        </button>
       </div>
     </div>
 
-    <div class="flex items-center gap-1.5">
-      <!-- Tombol Install PWA (Muncul otomatis jika didukung browser) -->
-      <button id="installBtn" onclick="installPWA()" class="hidden px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold transition">
-        📲
+    <!-- Center Hero: Logo, Judul & Rekor -->
+    <div class="flex flex-col items-center text-center my-auto px-4">
+      <div class="relative mb-5">
+        <div class="absolute -inset-4 rounded-full bg-indigo-500/25 blur-2xl"></div>
+        <img src="icon.svg" alt="MyGame" class="relative w-28 h-28 rounded-3xl shadow-2xl border border-white/20 logo-float" />
+      </div>
+
+      <h1 class="text-4xl font-extrabold tracking-tight bg-gradient-to-r from-white via-indigo-200 to-amber-200 bg-clip-text text-transparent">
+        MyGame
+      </h1>
+      <p id="syncStatus" class="text-xs text-slate-400 mt-1.5">Main sebagai Tamu</p>
+
+      <!-- Kartu Statistik Singkat -->
+      <div class="glass mt-6 px-6 py-3 rounded-2xl flex items-center gap-6 border border-white/15">
+        <div>
+          <p class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Level</p>
+          <p id="homeLevelDisplay" class="text-lg font-extrabold text-amber-400">1</p>
+        </div>
+        <div class="w-px h-7 bg-white/10"></div>
+        <div>
+          <p class="text-[10px] uppercase tracking-wider text-slate-400 font-bold">Rekor Tertinggi</p>
+          <p id="homeHighScore" class="text-lg font-extrabold text-emerald-400">0</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Actions: Tombol Play Utama & Pilih Level -->
+    <div class="w-full flex flex-col gap-2.5 px-2">
+      <button onclick="enterGameFromHome()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:brightness-110 text-white font-extrabold text-base tracking-wide shadow-xl shadow-indigo-600/30 transition active:scale-95 flex items-center justify-center gap-2">
+        <span>▶</span>
+        <span id="playBtnText">MAIN SEKARANG</span>
       </button>
-      <button onclick="restartLevel()" title="Ulangi Level" class="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
-        🔄
-      </button>
-      <button onclick="openLevelModal()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
-        Lv <span id="headerLevel" class="text-amber-400">1</span>
-      </button>
-      <button onclick="openSettingsModal()" title="Pengaturan" class="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
-        ⚙️
-      </button>
-      <button id="authBtn" onclick="openAuthModal()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold shadow transition active:scale-95">
-        Login
+
+      <button onclick="openLevelModal()" class="w-full py-3 rounded-2xl glass hover:bg-white/10 text-xs font-bold text-slate-200 transition active:scale-95">
+        🗺️ Pilih Level
       </button>
     </div>
-  </header>
+  </section>
 
-  <!-- Main Game Area -->
-  <main class="w-full max-w-md flex flex-col gap-3 my-auto py-2">
+  <!-- ========================================== -->
+  <!-- 2. LAYAR GAMEPLAY (TERSEMBUNYI SAAT AWAL)  -->
+  <!-- ========================================== -->
+  <div id="gameScreen" class="hidden w-full max-w-md flex-col items-center justify-between gap-3 my-auto">
+
+    <!-- Top Navbar Gameplay (Super Lega!) -->
+    <header class="w-full glass rounded-2xl p-2.5 flex items-center justify-between gap-2">
+      <button onclick="backToHome()" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold flex items-center gap-1.5 transition active:scale-95">
+        <span>🏠</span>
+        <span>Home</span>
+      </button>
+
+      <button onclick="openLevelModal()" class="px-3.5 py-1.5 rounded-xl bg-amber-400/15 border border-amber-400/30 text-xs font-extrabold text-amber-300 transition active:scale-95">
+        Level <span id="headerLevel">1</span>
+      </button>
+
+      <div class="flex items-center gap-1.5">
+        <button onclick="restartLevel()" title="Ulangi Level" class="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
+          🔄
+        </button>
+        <button onclick="openSettingsModal()" title="Pengaturan" class="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
+          ⚙️
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Game Area -->
+    <main class="w-full flex flex-col gap-3">
     
     <!-- Mission & Stats Card -->
     <div class="glass rounded-2xl p-3.5 flex flex-col gap-2.5">
@@ -211,8 +274,8 @@
         <span id="comboText" class="text-3xl font-extrabold text-amber-300 drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]">COMBO x2!</span>
       </div>
     </div>
-
-    </main>
+  </main>
+  </div>
 
   <!-- Modal Result (Win / Lose) -->
   <div id="resultModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
