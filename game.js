@@ -386,49 +386,67 @@ function renderBoard() {
   }
 }
 // ==========================================
-// KONTROL SWIPE & TAP
+// KONTROL SWIPE & TAP (RESPONSIF MOBILE & DESKTOP)
 // ==========================================
 let startX = 0, startY = 0, activeDrag = null;
 
 function handlePointerDown(e, r, c) {
   if (isAnimating || moves <= 0) return;
+  if (e.cancelable) e.preventDefault();
+
   startX = e.clientX;
   startY = e.clientY;
-  activeDrag = { r, c };
+  activeDrag = { r, c, pointerId: e.pointerId };
+
+  if (e.currentTarget && e.currentTarget.setPointerCapture) {
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch (err) {}
+  }
 
   const onPointerMove = (moveEvent) => {
     if (!activeDrag) return;
     const dx = moveEvent.clientX - startX;
     const dy = moveEvent.clientY - startY;
-    if (Math.abs(dx) > 22 || Math.abs(dy) > 22) {
-      let targetR = activeDrag.r;
-      let targetC = activeDrag.c;
+
+    if (Math.abs(dx) > 16 || Math.abs(dy) > 16) {
+      const originR = activeDrag.r;
+      const originC = activeDrag.c;
+      let targetR = originR;
+      let targetC = originC;
+
       if (Math.abs(dx) > Math.abs(dy)) {
         targetC += dx > 0 ? 1 : -1;
       } else {
         targetR += dy > 0 ? 1 : -1;
       }
+
       cleanup();
       if (isValidCell(targetR, targetC)) {
         selectedTile = null;
-        attemptSwap(activeDrag.r, activeDrag.c, targetR, targetC);
+        attemptSwap(originR, originC, targetR, targetC);
       }
     }
   };
 
   const onPointerUp = () => {
-    if (activeDrag) handleTileClick(activeDrag.r, activeDrag.c);
-    cleanup();
+    if (activeDrag) {
+      const { r: tapR, c: tapC } = activeDrag;
+      cleanup();
+      handleTileClick(tapR, tapC);
+    }
   };
 
   const cleanup = () => {
     activeDrag = null;
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
+    window.removeEventListener("pointercancel", cleanup);
   };
 
-  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointermove", onPointerMove, { passive: false });
   window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", cleanup);
 }
 
 function handleTileClick(r, c) {
