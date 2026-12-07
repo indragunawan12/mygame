@@ -968,22 +968,29 @@ function toggleHint() {
 }
 
 function updateHintButtonUI() {
-  const btn = document.getElementById("hintToggleBtn");
-  const text = document.getElementById("hintText");
-  const dot = document.getElementById("hintDot");
-  const info = document.getElementById("boardHintInfo");
+  const toggleBtn = document.getElementById("settingsHintToggle");
+  const knob = document.getElementById("settingsHintKnob");
+  if (!toggleBtn || !knob) return;
 
   if (playerState.hintEnabled) {
-    btn.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold transition";
-    text.textContent = "Penunjuk: ON";
-    dot.classList.remove("hidden");
-    info.textContent = "💡 Ikuti permata berkedip biru";
+    toggleBtn.className = "relative w-12 h-7 rounded-full bg-sky-500 transition-colors p-1 shrink-0";
+    knob.className = "block w-5 h-5 rounded-full bg-white shadow transform translate-x-5 transition-transform";
   } else {
-    btn.className = "flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-slate-400 font-bold transition";
-    text.textContent = "Penunjuk: OFF";
-    dot.classList.add("hidden");
-    info.textContent = "Mode Tantangan (Penunjuk dimatikan)";
+    toggleBtn.className = "relative w-12 h-7 rounded-full bg-slate-700 transition-colors p-1 shrink-0";
+    knob.className = "block w-5 h-5 rounded-full bg-slate-300 shadow transform translate-x-0 transition-transform";
   }
+}
+
+function openSettingsModal() {
+  updateHintButtonUI();
+  const modal = document.getElementById("settingsModal");
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+}
+
+function closeSettingsModal() {
+  document.getElementById("settingsModal").classList.add("hidden");
+  document.getElementById("settingsModal").classList.remove("flex");
 }
 
 function shuffleBoard() {
