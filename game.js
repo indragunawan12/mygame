@@ -284,14 +284,38 @@ function renderBoard() {
         continue;
       }
 
-      const candy = CANDIES[cell.type];
       const isSelected = selectedTile && selectedTile.r === r && selectedTile.c === c;
       const isHint = playerState.hintEnabled && hintPair &&
         ((hintPair[0].r === r && hintPair[0].c === c) || (hintPair[1].r === r && hintPair[1].c === c));
 
-      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${candy.bg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${cell.ice ? "ice-layer" : ""} ${cell.jelly ? "jelly-layer" : ""}`;
+      const isBomb = cell.special === "bomb";
+      const candy = isBomb ? { icon: "🌈", bg: "" } : CANDIES[cell.type];
+
+      let specialClass = "";
+      if (cell.special === "striped_h") specialClass = "special-striped-h";
+      else if (cell.special === "striped_v") specialClass = "special-striped-v";
+      else if (cell.special === "wrapped") specialClass = "special-wrapped";
+      else if (cell.special === "bomb") specialClass = "special-bomb";
+
+      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${candy.bg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${cell.ice ? "ice-layer" : ""} ${cell.jelly ? "jelly-layer" : ""} ${specialClass}`;
       tileEl.textContent = candy.icon;
       cell.isNew = false;
+
+      // Badge indikator permen spesial
+      if (cell.special === "striped_h") {
+        const sp = document.createElement("span");
+        sp.className = "absolute inset-x-0.5 h-1 bg-white/85 rounded-full shadow pointer-events-none";
+        tileEl.appendChild(sp);
+      } else if (cell.special === "striped_v") {
+        const sp = document.createElement("span");
+        sp.className = "absolute inset-y-0.5 w-1 bg-white/85 rounded-full shadow pointer-events-none";
+        tileEl.appendChild(sp);
+      } else if (cell.special === "wrapped") {
+        const sp = document.createElement("span");
+        sp.className = "absolute top-0.5 left-1 text-[10px] drop-shadow";
+        sp.textContent = "💥";
+        tileEl.appendChild(sp);
+      }
 
       if (cell.ice) {
         const badge = document.createElement("span");
@@ -382,16 +406,41 @@ function isValidCell(r, c) {
   return r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c].type !== -1;
 }
 
+let lastSwapCoords = null;
+
+function swapData(r1, c1, r2, c2) {
+  const tempType = board[r1][c1].type;
+  const tempSpecial = board[r1][c1].special || null;
+  board[r1][c1].type = board[r2][c2].type;
+  board[r1][c1].special = board[r2][c2].special || null;
+  board[r2][c2].type = tempType;
+  board[r2][c2].special = tempSpecial;
+}
+
 async function attemptSwap(r1, c1, r2, c2) {
   isAnimating = true;
   clearHint();
+  lastSwapCoords = [{ r: r1, c: c1 }, { r: r2, c: c2 }];
 
   swapData(r1, c1, r2, c2);
   renderBoard();
   await sleep(200);
 
-  const matches = findAllMatches();
-  if (matches.length === 0) {
+  const cellA = board[r1][c1];
+  const cellB = board[r2][c2];
+
+  // 1. Cek Kombinasi Permen Spesial atau Color Bomb
+  const comboHandled = await handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB);
+  if (comboHandled) {
+    moves--;
+    await applyGravityAndCascade(2);
+    finishTurn();
+    return;
+  }
+
+  // 2. Cek Match Biasa / Pembentukan Permen Spesial
+  const matchData = analyzeMatches();
+  if (matchData.cells.length === 0) {
     swapData(r1, c1, r2, c2);
     renderBoard();
     isAnimating = false;
@@ -400,74 +449,290 @@ async function attemptSwap(r1, c1, r2, c2) {
   }
 
   moves--;
-  await processMatchesCascade(matches, 1);
+  await processMatchesCascade(matchData, 1);
+  finishTurn();
+}
 
+function finishTurn() {
   if (!findValidMove()) {
     shuffleBoard();
     renderBoard();
   }
-
   isAnimating = false;
   checkGameState();
   if (moves > 0) scheduleHint();
 }
 
-function swapData(r1, c1, r2, c2) {
-  const tempType = board[r1][c1].type;
-  board[r1][c1].type = board[r2][c2].type;
-  board[r2][c2].type = tempType;
+// Efek visual sinar laser baris/kolom
+function spawnBeam(isHorizontal, index) {
+  const boardEl = document.getElementById("board");
+  const rect = boardEl.getBoundingClientRect();
+  const beam = document.createElement("div");
+  beam.className = "beam-effect";
+  if (isHorizontal) {
+    const cellH = rect.height / BOARD_SIZE;
+    beam.style.left = `${rect.left}px`;
+    beam.style.top = `${rect.top + index * cellH + cellH * 0.2}px`;
+    beam.style.width = `${rect.width}px`;
+    beam.style.height = `${cellH * 0.6}px`;
+  } else {
+    const cellW = rect.width / BOARD_SIZE;
+    beam.style.top = `${rect.top}px`;
+    beam.style.left = `${rect.left + index * cellW + cellW * 0.2}px`;
+    beam.style.height = `${rect.height}px`;
+    beam.style.width = `${cellW * 0.6}px`;
+  }
+  document.body.appendChild(beam);
+  setTimeout(() => beam.remove(), 360);
+}
+
+// Logika Kombinasi 2 Permen Spesial & Color Bomb
+async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB) {
+  const spA = cellA.special;
+  const spB = cellB.special;
+
+  if (!spA && !spB) return false;
+
+  let toDestroy = new Set();
+  const addCoord = (r, c) => {
+    if (isValidCell(r, c)) toDestroy.add(`${r},${c}`);
+  };
+
+  // KASUS 1: Color Bomb + Color Bomb (Hancurkan seluruh papan!)
+  if (spA === "bomb" && spB === "bomb") {
+    showCombo("MEGA NOVA!");
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      spawnBeam(true, r);
+      for (let c = 0; c < BOARD_SIZE; c++) addCoord(r, c);
+    }
+  }
+  // KASUS 2: Color Bomb + Permen Biasa / Spesial
+  else if (spA === "bomb" || spB === "bomb") {
+    const bombCell = spA === "bomb" ? { r: r1, c: c1 } : { r: r2, c: c2 };
+    const otherCell = spA === "bomb" ? cellB : cellA;
+    const targetColor = otherCell.type;
+    const inheritedSpecial = otherCell.special;
+
+    addCoord(bombCell.r, bombCell.c);
+    showCombo(inheritedSpecial ? "SUPER COLOR COMBO!" : "COLOR BOMB!");
+
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        if (board[r][c].type === targetColor) {
+          if (inheritedSpecial) {
+            board[r][c].special = inheritedSpecial;
+          }
+          addCoord(r, c);
+        }
+      }
+    }
+  }
+  // KASUS 3: Dua Permen Spesial Saling Ditukar (Striped/Wrapped)
+  else if (spA && spB) {
+    addCoord(r1, c1);
+    addCoord(r2, c2);
+
+    // Striped + Striped -> Hancurkan baris & kolom sekaligus
+    if (spA.startsWith("striped") && spB.startsWith("striped")) {
+      showCombo("CROSS LASER!");
+      spawnBeam(true, r2);
+      spawnBeam(false, c2);
+      for (let i = 0; i < BOARD_SIZE; i++) {
+        addCoord(r2, i);
+        addCoord(i, c2);
+      }
+    }
+    // Striped + Wrapped -> Raksasa 3 baris & 3 kolom!
+    else if ((spA.startsWith("striped") && spB === "wrapped") || (spA === "wrapped" && spB.startsWith("striped"))) {
+      showCombo("GIANT BLAST!");
+      for (let d = -1; d <= 1; d++) {
+        if (r2 + d >= 0 && r2 + d < BOARD_SIZE) spawnBeam(true, r2 + d);
+        if (c2 + d >= 0 && c2 + d < BOARD_SIZE) spawnBeam(false, c2 + d);
+        for (let i = 0; i < BOARD_SIZE; i++) {
+          addCoord(r2 + d, i);
+          addCoord(i, c2 + d);
+        }
+      }
+    }
+    // Wrapped + Wrapped -> Ledakan area 5x5!
+    else if (spA === "wrapped" && spB === "wrapped") {
+      showCombo("ULTRA BOOM!");
+      for (let dr = -2; dr <= 2; dr++) {
+        for (let dc = -2; dc <= 2; dc++) addCoord(r2 + dr, c2 + dc);
+      }
+    }
+  } else {
+    return false;
+  }
+
+  // Eksekusi penghancuran berantai jika mengenai permen spesial lain
+  await destroySetWithChainReaction(toDestroy, 2);
+  return true;
 }
 
 // ==========================================
 // DETEKSI MATCH, COMBO & GRAVITASI
 // ==========================================
-function findAllMatches() {
+// Analisis kecocokan lengkap dengan pembentukan Permen Spesial
+function analyzeMatches() {
   let matchedSet = new Set();
+  let hGroups = [];
+  let vGroups = [];
 
+  // Cek Horizontal
   for (let r = 0; r < BOARD_SIZE; r++) {
-    for (let c = 0; c < BOARD_SIZE - 2; c++) {
+    let c = 0;
+    while (c < BOARD_SIZE - 2) {
       const t = board[r][c].type;
-      if (t === -1) continue;
+      if (t === -1 || t === null || board[r][c].special === "bomb") { c++; continue; }
       if (board[r][c+1].type === t && board[r][c+2].type === t) {
+        let group = [];
         let k = c;
-        while (k < BOARD_SIZE && board[r][k].type === t) {
+        while (k < BOARD_SIZE && board[r][k].type === t && board[r][k].special !== "bomb") {
+          group.push({ r, c: k });
           matchedSet.add(`${r},${k}`);
           k++;
         }
+        hGroups.push({ type: t, cells: group });
+        c = k;
+      } else {
+        c++;
       }
     }
   }
 
+  // Cek Vertical
   for (let c = 0; c < BOARD_SIZE; c++) {
-    for (let r = 0; r < BOARD_SIZE - 2; r++) {
+    let r = 0;
+    while (r < BOARD_SIZE - 2) {
       const t = board[r][c].type;
-      if (t === -1) continue;
+      if (t === -1 || t === null || board[r][c].special === "bomb") { r++; continue; }
       if (board[r+1][c].type === t && board[r+2][c].type === t) {
+        let group = [];
         let k = r;
-        while (k < BOARD_SIZE && board[k][c].type === t) {
+        while (k < BOARD_SIZE && board[k][c].type === t && board[k][c].special !== "bomb") {
+          group.push({ r: k, c });
           matchedSet.add(`${k},${c}`);
           k++;
+        }
+        vGroups.push({ type: t, cells: group });
+        r = k;
+      } else {
+        r++;
+      }
+    }
+  }
+
+  // Tentukan Permen Spesial yang terbentuk
+  let specialSpawns = [];
+  let usedInSpecial = new Set();
+
+  // 1. Cek Match-5 Lurus -> Color Bomb
+  [...hGroups, ...vGroups].forEach(g => {
+    if (g.cells.length >= 5) {
+      const pivot = pickPivotCell(g.cells);
+      specialSpawns.push({ r: pivot.r, c: pivot.c, type: g.type, special: "bomb" });
+      g.cells.forEach(cell => usedInSpecial.add(`${cell.r},${cell.c}`));
+    }
+  });
+
+  // 2. Cek Bentuk L / T (Perpotongan H & V) -> Wrapped Candy
+  hGroups.forEach(hg => {
+    vGroups.forEach(vg => {
+      if (hg.type !== vg.type) return;
+      const intersect = hg.cells.find(hc => vg.cells.some(vc => vc.r === hc.r && vc.c === hc.c));
+      if (intersect && !usedInSpecial.has(`${intersect.r},${intersect.c}`)) {
+        specialSpawns.push({ r: intersect.r, c: intersect.c, type: hg.type, special: "wrapped" });
+        hg.cells.forEach(cell => usedInSpecial.add(`${cell.r},${cell.c}`));
+        vg.cells.forEach(cell => usedInSpecial.add(`${cell.r},${cell.c}`));
+      }
+    });
+  });
+
+  // 3. Cek Match-4 Lurus -> Striped Candy
+  hGroups.forEach(g => {
+    if (g.cells.length === 4 && !g.cells.some(cell => usedInSpecial.has(`${cell.r},${cell.c}`))) {
+      const pivot = pickPivotCell(g.cells);
+      specialSpawns.push({ r: pivot.r, c: pivot.c, type: g.type, special: "striped_v" });
+    }
+  });
+  vGroups.forEach(g => {
+    if (g.cells.length === 4 && !g.cells.some(cell => usedInSpecial.has(`${cell.r},${cell.c}`))) {
+      const pivot = pickPivotCell(g.cells);
+      specialSpawns.push({ r: pivot.r, c: pivot.c, type: g.type, special: "striped_h" });
+    }
+  });
+
+  const cells = Array.from(matchedSet).map(str => {
+    const [r, c] = str.split(",").map(Number);
+    return { r, c };
+  });
+
+  return { cells, specialSpawns };
+}
+
+function pickPivotCell(cells) {
+  if (lastSwapCoords) {
+    const swapped = cells.find(cell =>
+      (cell.r === lastSwapCoords[0].r && cell.c === lastSwapCoords[0].c) ||
+      (cell.r === lastSwapCoords[1].r && cell.c === lastSwapCoords[1].c)
+    );
+    if (swapped) return swapped;
+  }
+  return cells[Math.floor(cells.length / 2)];
+}
+
+// Helper kompatibilitas untuk findValidMove
+function findAllMatches() {
+  return analyzeMatches().cells;
+}
+
+// Reaksi Berantai Ledakan Permen Spesial
+async function destroySetWithChainReaction(coordSet, combo) {
+  let queue = Array.from(coordSet);
+  let processed = new Set();
+
+  while (queue.length > 0) {
+    const key = queue.shift();
+    if (processed.has(key)) continue;
+    processed.add(key);
+
+    const [r, c] = key.split(",").map(Number);
+    const cell = board[r]?.[c];
+    if (!cell || cell.type === -1 || cell.type === null) continue;
+
+    // Jika kotak ini punya efek spesial, picu ledakannya!
+    if (cell.special === "striped_h") {
+      spawnBeam(true, r);
+      for (let i = 0; i < BOARD_SIZE; i++) queue.push(`${r},${i}`);
+    } else if (cell.special === "striped_v") {
+      spawnBeam(false, c);
+      for (let i = 0; i < BOARD_SIZE; i++) queue.push(`${i},${c}`);
+    } else if (cell.special === "wrapped") {
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (isValidCell(r + dr, c + dc)) queue.push(`${r + dr},${c + dc}`);
+        }
+      }
+    } else if (cell.special === "bomb") {
+      const randColor = Math.floor(Math.random() * levelConfig.candyTypes);
+      for (let rr = 0; rr < BOARD_SIZE; rr++) {
+        for (let cc = 0; cc < BOARD_SIZE; cc++) {
+          if (board[rr][cc].type === randColor) queue.push(`${rr},${cc}`);
         }
       }
     }
   }
 
-  return Array.from(matchedSet).map(str => {
-    const [r, c] = str.split(",").map(Number);
-    return { r, c };
-  });
-}
-
-const PARTICLE_COLORS = ["#fb7185", "#facc15", "#4ade80", "#38bdf8", "#c084fc", "#fb923c"];
-
-async function processMatchesCascade(matches, combo) {
-  if (combo > 1) showCombo(combo);
   playPopSound(combo);
-
-  matches.forEach(({ r, c }, idx) => {
+  let idx = 0;
+  processed.forEach(key => {
+    const [r, c] = key.split(",").map(Number);
     const cell = board[r][c];
+    if (!cell || cell.type === -1 || cell.type === null) return;
+
     const color = cell.ice ? "#7dd3fc" : PARTICLE_COLORS[cell.type] || "#ffffff";
-    const pts = 30 * combo;
+    const pts = 35 * combo;
 
     if (levelConfig.type === "collect" && cell.type === levelConfig.targetCandy) {
       collectedCount++;
@@ -483,41 +748,68 @@ async function processMatchesCascade(matches, combo) {
       score += 40;
     }
 
-    spawnParticles(r, c, color, idx === 0 ? `+${pts * matches.length}` : null);
+    spawnParticles(r, c, color, idx === 0 ? `+${pts * processed.size}` : null);
     cell.type = null;
+    cell.special = null;
     score += pts;
+    idx++;
   });
 
   updateMissionUI();
   renderBoard();
-  await sleep(220);
+  await sleep(230);
+}
 
+async function processMatchesCascade(matchData, combo) {
+  if (combo > 1) showCombo(combo);
+  lastSwapCoords = null;
+
+  const coordSet = new Set(matchData.cells.map(m => `${m.r},${m.c}`));
+  await destroySetWithChainReaction(coordSet, combo);
+
+  // Munculkan Permen Spesial hasil Match-4 / L / T / Match-5
+  matchData.specialSpawns.forEach(sp => {
+    if (board[sp.r]?.[sp.c] && board[sp.r][sp.c].type !== -1) {
+      board[sp.r][sp.c].type = sp.type;
+      board[sp.r][sp.c].special = sp.special;
+      board[sp.r][sp.c].isNew = true;
+    }
+  });
+
+  await applyGravityAndCascade(combo + 1);
+}
+
+async function applyGravityAndCascade(nextCombo) {
+  // Gravitasi jatuh ke bawah beserta properti spesialnya
   for (let c = 0; c < BOARD_SIZE; c++) {
     let validCells = [];
     for (let r = BOARD_SIZE - 1; r >= 0; r--) {
       if (board[r][c].type !== -1 && board[r][c].type !== null) {
-        validCells.push(board[r][c].type);
+        validCells.push({ type: board[r][c].type, special: board[r][c].special || null });
       }
     }
     let idx = 0;
     for (let r = BOARD_SIZE - 1; r >= 0; r--) {
       if (board[r][c].type === -1) continue;
       if (idx < validCells.length) {
-        board[r][c].type = validCells[idx++];
+        board[r][c].type = validCells[idx].type;
+        board[r][c].special = validCells[idx].special;
         board[r][c].isNew = true;
+        idx++;
       } else {
         board[r][c].type = Math.floor(Math.random() * levelConfig.candyTypes);
+        board[r][c].special = null;
         board[r][c].isNew = true;
       }
     }
   }
 
   renderBoard();
-  await sleep(220);
+  await sleep(230);
 
-  const nextMatches = findAllMatches();
-  if (nextMatches.length > 0) {
-    await processMatchesCascade(nextMatches, combo + 1);
+  const nextMatchData = analyzeMatches();
+  if (nextMatchData.cells.length > 0) {
+    await processMatchesCascade(nextMatchData, nextCombo);
   }
 }
 
@@ -529,6 +821,20 @@ function findValidMove() {
   let maxScore = 0;
 
   const dirs = [[0, 1], [1, 0]];
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (board[r][c].type === -1) continue;
+      for (const [dr, dc] of dirs) {
+        const nr = r + dr, nc = c + dc;
+        if (!isValidCell(nr, nc)) continue;
+
+        // Jika salah satunya Color Bomb atau keduanya Spesial, itu selalu langkah valid & super kuat!
+        if (board[r][c].special === "bomb" || board[nr][nc].special === "bomb" || (board[r][c].special && board[nr][nc].special)) {
+          return [{ r, c }, { r: nr, c: nc }];
+        }
+      }
+    }
+  }
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       if (board[r][c].type === -1) continue;
