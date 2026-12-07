@@ -1101,19 +1101,36 @@ function showCombo(combo) {
 }
 
 function updateHeaderUI() {
-  document.getElementById("highScore").textContent = playerState.highScore.toLocaleString("id-ID");
-  const authBtn = document.getElementById("authBtn");
+  const highStr = playerState.highScore.toLocaleString("id-ID");
+  document.getElementById("highScore").textContent = highStr;
+  document.getElementById("homeHighScore").textContent = highStr;
+  document.getElementById("homeLevelDisplay").textContent = playerState.unlockedLevel;
+
+  const authLabel = document.getElementById("authBtnLabel");
   const statusEl = document.getElementById("syncStatus");
 
   if (playerState.username) {
-    authBtn.textContent = `@${playerState.username}`;
+    authLabel.textContent = `@${playerState.username}`;
     statusEl.textContent = `Halo, @${playerState.username}`;
-    statusEl.className = "text-[11px] text-emerald-400 mt-0.5";
+    statusEl.className = "text-xs text-emerald-400 mt-1.5 font-semibold";
   } else {
-    authBtn.textContent = "Login";
+    authLabel.textContent = "Login";
     statusEl.textContent = "Main sebagai Tamu";
-    statusEl.className = "text-[11px] text-slate-400 mt-0.5";
+    statusEl.className = "text-xs text-slate-400 mt-1.5";
   }
+
+  const playBtnText = document.getElementById("playBtnText");
+  const savedSession = localStorage.getItem("mygame_active_board_v1");
+  if (savedSession) {
+    try {
+      const s = JSON.parse(savedSession);
+      if (s && s.moves > 0) {
+        playBtnText.textContent = `LANJUTKAN LEVEL ${s.currentLevel}`;
+        return;
+      }
+    } catch (e) {}
+  }
+  playBtnText.textContent = `MAIN LEVEL ${playerState.unlockedLevel}`;
 }
 
 // ==========================================
@@ -1138,6 +1155,7 @@ function openLevelModal() {
     if (unlocked) {
       btn.onclick = () => {
         closeLevelModal();
+        showGameScreen();
         startLevel(i);
       };
     }
@@ -1259,7 +1277,28 @@ function sleep(ms) {
 }
 
 // ==========================================
-// START GAME
+// NAVIGASI OPENING <-> GAMEPLAY & START
 // ==========================================
+function showGameScreen() {
+  document.getElementById("homeScreen").classList.add("hidden");
+  const gameScreen = document.getElementById("gameScreen");
+  gameScreen.classList.remove("hidden");
+  gameScreen.classList.add("flex");
+}
+
+function enterGameFromHome() {
+  showGameScreen();
+  resumeOrStartLevel();
+}
+
+function backToHome() {
+  saveBoardSession();
+  clearHint();
+  document.getElementById("gameScreen").classList.add("hidden");
+  document.getElementById("gameScreen").classList.remove("flex");
+  document.getElementById("homeScreen").classList.remove("hidden");
+  updateHeaderUI();
+}
+
 loadLocalState();
 resumeOrStartLevel();
