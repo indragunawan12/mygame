@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MyGame - Match 3 Puzzle</title>
+  
+  <!-- PWA & Mobile Install Meta Tags -->
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <meta name="theme-color" content="#1e1b4b" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MyGame" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap');
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      background: radial-gradient(circle at top, #1e1b4b 0%, #09090b 65%);
+      color: #f8fafc;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior: none;
+    }
+    .glass {
+      background: rgba(255, 255, 255, 0.05);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .tile {
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
+      touch-action: none;
+    }
+    .tile-selected {
+      transform: scale(1.15);
+      box-shadow: 0 0 18px rgba(250, 204, 21, 0.85);
+      border: 2px solid #facc15;
+      z-index: 10;
+    }
+    @keyframes hintPulse {
+      0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.8); }
+      50% { transform: scale(1.13); box-shadow: 0 0 18px 4px rgba(56, 189, 248, 0.9); }
+    }
+    .tile-hint {
+      animation: hintPulse 1.1s infinite ease-in-out;
+      border: 2px solid #38bdf8 !important;
+      z-index: 9;
+    }
+    .ice-layer {
+      background: linear-gradient(135deg, rgba(186, 230, 253, 0.45), rgba(56, 189, 248, 0.25));
+      border: 2px solid rgba(125, 211, 252, 0.8);
+      box-shadow: inset 0 0 10px rgba(224, 242, 254, 0.6);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-3 sm:p-5">
+
+  <!-- Top Navbar -->
+  <header class="w-full max-w-md glass rounded-2xl p-3 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5">
+      <img src="icon.svg" alt="MyGame Icon" class="w-9 h-9 rounded-xl shadow-lg" />
+      <div>
+        <h1 class="text-sm font-extrabold tracking-tight leading-none">MyGame</h1>
+        <p id="syncStatus" class="text-[11px] text-slate-400 mt-0.5">Mode Tamu (Cache Lokal)</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-1.5">
+      <!-- Tombol Install PWA (Muncul otomatis jika didukung browser) -->
+      <button id="installBtn" onclick="installPWA()" class="hidden px-2.5 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold transition">
+        📲 Install
+      </button>
+      <button onclick="openLevelModal()" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition">
+        Lv <span id="headerLevel" class="text-amber-400">1</span>
+      </button>
+      <button id="authBtn" onclick="openAuthModal()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-bold shadow transition">
+        Login
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Game Area -->
+  <main class="w-full max-w-md flex flex-col gap-3 my-auto py-2">
+    
+    <!-- Mission & Stats Card -->
+    <div class="glass rounded-2xl p-3.5 flex flex-col gap-2.5">
+      <div class="flex items-center justify-between">
+        <div>
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Misi Level <span id="missionLvlNum">1</span></span>
+          <p id="missionDesc" class="text-sm font-bold text-white">Capai 1.000 Poin</p>
+        </div>
+        <div class="text-right">
+          <span class="text-[11px] uppercase tracking-wider text-slate-400 font-bold">Sisa Langkah</span>
+          <p id="movesLeft" class="text-xl font-extrabold text-rose-400 leading-none mt-0.5">20</p>
+        </div>
+      </div>
+
+      <!-- Progress Bar -->
+      <div class="w-full bg-slate-800/80 h-2.5 rounded-full overflow-hidden">
+        <div id="missionProgress" class="bg-gradient-to-r from-emerald-400 to-cyan-400 h-full transition-all duration-300" style="width: 0%"></div>
+      </div>
+
+      <!-- Score & Hint Toggle -->
+      <div class="flex items-center justify-between pt-1 border-t border-white/10 text-xs">
+        <div class="flex gap-3">
+          <span class="text-slate-400">Skor: <strong id="currentScore" class="text-white">0</strong></span>
+          <span class="text-slate-400">Rekor: <strong id="highScore" class="text-amber-400">0</strong></span>
+        </div>
+
+        <button id="hintToggleBtn" onclick="toggleHint()" class="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/40 text-sky-300 font-bold transition">
+          <span id="hintDot" class="w-2 h-2 rounded-full bg-sky-400 animate-ping"></span>
+          <span id="hintText">Penunjuk: ON</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Game Board -->
+    <div class="glass p-2.5 rounded-2xl shadow-2xl relative">
+      <div id="board" class="grid grid-cols-8 gap-1.5 aspect-square w-full"></div>
+      
+      <!-- Overlay Combo Text -->
+      <div id="comboToast" class="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 transition-opacity duration-300">
+        <span id="comboText" class="text-3xl font-extrabold text-amber-300 drop-shadow-[0_4px_12px_rgba(0,0,0,0.9)]">COMBO x2!</span>
+      </div>
+    </div>
+
+    <!-- Bottom Quick Controls -->
+    <div class="flex justify-between items-center text-xs text-slate-400 px-1">
+      <button onclick="restartLevel()" class="hover:text-white transition flex items-center gap-1">
+        🔄 Ulangi Level
+      </button>
+      <span id="boardHintInfo" class="text-sky-400/90">💡 Ikuti permata berkedip biru</span>
+    </div>
+  </main>
+
+  <!-- Modal Result (Win / Lose) -->
+  <div id="resultModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="glass max-w-sm w-full rounded-3xl p-6 text-center flex flex-col items-center gap-4 border border-white/20">
+      <div id="resultIcon" class="text-5xl">🏆</div>
+      <div>
+        <h2 id="resultTitle" class="text-2xl font-extrabold">Level Selesai!</h2>
+        <p id="resultSub" class="text-sm text-slate-300 mt-1">Skor akhir kamu: 1.450</p>
+      </div>
+      <div class="flex gap-2 w-full pt-2">
+        <button onclick="restartLevel()" class="flex-1 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 font-bold text-sm transition">Main Lagi</button>
+        <button id="nextLevelBtn" onclick="nextLevel()" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 font-bold text-sm shadow-lg transition">Lanjut ➔</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Auth (Login / Register) -->
+  <div id="authModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="glass max-w-sm w-full rounded-3xl p-6 flex flex-col gap-4 border border-white/20">
+      <div class="flex justify-between items-center">
+        <h2 class="text-lg font-extrabold">Akun Cloud MyGame</h2>
+        <button onclick="closeAuthModal()" class="text-slate-400 hover:text-white text-lg">✕</button>
+      </div>
+
+      <div id="loggedInView" class="hidden flex-col gap-3">
+        <div class="p-3 rounded-xl bg-white/5 text-xs space-y-1">
+          <p class="text-slate-400">Login sebagai:</p>
+          <p id="loggedUserDisplay" class="text-base font-extrabold text-indigo-400"></p>
+          <p class="text-emerald-400 pt-1">✓ Progres tersinkron & password terenkripsi SHA-256</p>
+        </div>
+        <button onclick="logoutUser()" class="w-full py-2.5 rounded-xl bg-rose-600/80 hover:bg-rose-600 font-bold text-sm transition">Keluar Akun</button>
+      </div>
+
+      <form id="authForm" onsubmit="handleAuthSubmit(event)" class="flex flex-col gap-3">
+        <p class="text-xs text-slate-300">Password di-hash otomatis sebelum dikirim. Progres cache lokal akan digabung ke akunmu.</p>
+        <input id="authUser" type="text" required placeholder="Username (tanpa spasi)" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-sm focus:outline-none focus:border-indigo-400" />
+        <input id="authPass" type="password" required placeholder="Password" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-sm focus:outline-none focus:border-indigo-400" />
+        <p id="authFeedback" class="text-xs text-rose-400 hidden"></p>
+        <div class="flex gap-2 pt-1">
+          <button type="submit" onclick="setAuthMode('login')" class="flex-1 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-bold text-sm transition">Login</button>
+          <button type="submit" onclick="setAuthMode('register')" class="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-bold text-sm transition">Daftar Baru</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Level Selector -->
+  <div id="levelModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="glass max-w-sm w-full rounded-3xl p-5 flex flex-col gap-3 border border-white/20 max-h-[80vh]">
+      <div class="flex justify-between items-center">
+        <h2 class="text-lg font-extrabold">Pilih Level</h2>
+        <button onclick="closeLevelModal()" class="text-slate-400 hover:text-white text-lg">✕</button>
+      </div>
+      <div id="levelGrid" class="grid grid-cols-5 gap-2 overflow-y-auto pr-1 py-1"></div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
