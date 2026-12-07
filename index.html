@@ -138,7 +138,7 @@
       <img src="icon.svg" alt="MyGame Icon" class="w-9 h-9 rounded-xl shadow-lg" />
       <div>
         <h1 class="text-sm font-extrabold tracking-tight leading-none">MyGame</h1>
-        <p id="syncStatus" class="text-[11px] text-slate-400 mt-0.5">Mode Tamu (Cache Lokal)</p>
+        <p id="syncStatus" class="text-[11px] text-slate-400 mt-0.5">Main sebagai Tamu</p>
       </div>
     </div>
 
@@ -238,15 +238,15 @@
 
       <div id="loggedInView" class="hidden flex-col gap-3">
         <div class="p-3 rounded-xl bg-white/5 text-xs space-y-1">
-          <p class="text-slate-400">Login sebagai:</p>
+          <p class="text-slate-400">Akun aktif:</p>
           <p id="loggedUserDisplay" class="text-base font-extrabold text-indigo-400"></p>
-          <p class="text-emerald-400 pt-1">✓ Progres tersinkron & password terenkripsi SHA-256</p>
+          <p class="text-emerald-400 pt-1">✓ Progres permainan tersimpan otomatis</p>
         </div>
         <button onclick="logoutUser()" class="w-full py-2.5 rounded-xl bg-rose-600/80 hover:bg-rose-600 font-bold text-sm transition">Keluar Akun</button>
       </div>
 
       <form id="authForm" onsubmit="handleAuthSubmit(event)" class="flex flex-col gap-3">
-        <p class="text-xs text-slate-300">Password di-hash otomatis sebelum dikirim. Progres cache lokal akan digabung ke akunmu.</p>
+        <p class="text-xs text-slate-300">Simpan progres level dan skor tertinggimu agar tidak hilang saat ganti HP.</p>
         <input id="authUser" type="text" required placeholder="Username (tanpa spasi)" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-sm focus:outline-none focus:border-indigo-400" />
         <input id="authPass" type="password" required placeholder="Password" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/90 border border-white/15 text-sm focus:outline-none focus:border-indigo-400" />
         <p id="authFeedback" class="text-xs text-rose-400 hidden"></p>
