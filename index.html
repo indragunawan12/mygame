@@ -328,13 +328,17 @@
     <!-- Mission & Stats Card -->
     <div class="w-full shrink-0 glass rounded-2xl px-3 py-2 sm:p-3.5 flex flex-col gap-1.5 sm:gap-2.5">
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <div id="missionTargetBadge" class="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center text-lg sm:text-xl shadow-inner">🎯</div>
-          <div class="min-w-0">
-            <span class="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-bold block leading-tight">Lv <span id="missionLvlNum">1</span> • <span id="missionTitle" class="text-indigo-300">Misi</span></span>
-            <p id="missionDesc" class="text-xs sm:text-sm font-bold text-white truncate">Capai 1.000 Poin</p>
-          </div>
+        <div class="flex flex-col gap-1 min-w-0 flex-1">
+          <span class="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-bold block leading-tight">
+            Lv <span id="missionLvlNum">1</span> • <span id="missionTitle" class="text-indigo-300">Target Misi</span>
+          </span>
+          <div id="missionTargetsList" class="flex items-center gap-2 flex-wrap"></div>
         </div>
+        <div class="text-right shrink-0">
+          <span class="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-bold block leading-tight">Sisa Langkah</span>
+          <p id="movesLeft" class="text-xl sm:text-2xl font-extrabold text-rose-400 leading-none mt-0.5">20</p>
+        </div>
+      </div>
         <div class="text-right shrink-0">
           <span class="text-[10px] sm:text-[11px] uppercase tracking-wider text-slate-400 font-bold block leading-tight">Sisa Langkah</span>
           <p id="movesLeft" class="text-lg sm:text-xl font-extrabold text-rose-400 leading-none mt-0.5">20</p>
