@@ -172,7 +172,69 @@ function loadLocalState() {
   currentLevel = playerState.unlockedLevel || 1;
   updateHeaderUI();
   updateHintButtonUI();
+  pullFromCloudOnBoot();
 }
+
+// Tarik progres terbaru otomatis dari Cloud saat app dibuka / pindah device
+async function pullFromCloudOnBoot() {
+  if (!playerState.username || !playerState.passwordHash || GAS_URL.includes("MASUKKAN_URL")) return;
+
+  const statusEl = document.getElementById("syncStatus");
+  if (statusEl) {
+    statusEl.textContent = "Menyinkronkan progres...";
+    statusEl.className = "text-xs text-amber-400 mt-1.5";
+  }
+
+  try {
+    const res = await fetch(GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({
+        action: "login",
+        username: playerState.username,
+        password_hash: playerState.passwordHash,
+        local_level: playerState.unlockedLevel,
+        local_high_score: playerState.highScore,
+        local_level_scores: playerState.levelScores
+      })
+    });
+    const data = await res.json();
+
+    if (data.status === "success" && data.user) {
+      const cloudLevel = Number(data.user.level) || 1;
+      const cloudHigh = Number(data.user.high_score) || 0;
+      const prevUnlocked = playerState.unlockedLevel;
+
+      playerState.unlockedLevel = Math.max(playerState.unlockedLevel, cloudLevel);
+      playerState.highScore = Math.max(playerState.highScore, cloudHigh);
+      playerState.levelScores = { ...(data.user.level_scores || {}), ...playerState.levelScores };
+      if (typeof data.user.hint_enabled === "boolean") {
+        playerState.hintEnabled = data.user.hint_enabled;
+      }
+
+      saveLocalState();
+      updateHeaderUI();
+      updateHintButtonUI();
+
+      if (playerState.unlockedLevel > prevUnlocked) {
+        clearBoardSession();
+        currentLevel = playerState.unlockedLevel;
+        updateHeaderUI();
+        if (!document.getElementById("gameScreen").classList.contains("hidden")) {
+          startLevel(currentLevel);
+        }
+      }
+    }
+  } catch (err) {
+    updateHeaderUI();
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && playerState.username) {
+    pullFromCloudOnBoot();
+  }
+});
 
 function saveLocalState() {
   localStorage.setItem("mygame_save_v1", JSON.stringify(playerState));
@@ -303,18 +365,9 @@ function startLevel(lvl) {
         board[r][c] = { type: -1, ice: false, jelly: false };
         continue;
       }
-      let validTypes = [];
-      for (let t = 0; t < levelConfig.candyTypes; t++) {
-        const matchLeft = c >= 2 && board[r][c-1]?.type === t && board[r][c-2]?.type === t;
-        const matchUp = r >= 2 && board[r-1][c]?.type === t && board[r-2][c]?.type === t;
-        const matchDiagL = r >= 2 && c >= 2 && board[r-1][c-1]?.type === t && board[r-2][c-2]?.type === t;
-        const matchDiagR = r >= 2 && c <= BOARD_SIZE - 3 && board[r-1][c+1]?.type === t && board[r-2][c+2]?.type === t;
-        if (!matchLeft && !matchUp && !matchDiagL && !matchDiagR) validTypes.push(t);
-      }
-      const pool = validTypes.length > 0 ? validTypes : [0, 1, 2, 3];
-      const chosenType = pool[Math.floor(Math.random() * pool.length)];
+      const chosenType = Math.floor(Math.random() * levelConfig.candyTypes);
       const naturalSp = rollNaturalSpecial(0.035);
-      board[r][c] = { type: chosenType, special: naturalSp, ice: false, jelly: false, isNew: true };
+      board[r][c] = { type: chosenType, special: naturalSp, ice: false, jelly: false, fallRows: r + 2, isNew: true };
     }
   }
 
@@ -341,10 +394,22 @@ function startLevel(lvl) {
     }
   }
 
-  if (!findValidMove()) shuffleBoard();
-
   updateMissionUI();
   renderBoard();
+
+  const initialMatches = analyzeMatches();
+  if (initialMatches.cells.length > 0) {
+    isAnimating = true;
+    await sleep(420);
+    await processMatchesCascade(initialMatches, 1);
+    finishTurn();
+    return;
+  }
+
+  if (!findValidMove()) {
+    shuffleBoard();
+    renderBoard();
+  }
   saveBoardSession();
   scheduleHint();
 }
