@@ -220,9 +220,7 @@ async function pullFromCloudOnBoot() {
         clearBoardSession();
         currentLevel = playerState.unlockedLevel;
         updateHeaderUI();
-        if (!document.getElementById("gameScreen").classList.contains("hidden")) {
-          startLevel(currentLevel);
-        }
+        startLevel(currentLevel);
       }
     }
   } catch (err) {
@@ -339,7 +337,7 @@ function calculateDynamicMoves(lvl, cfg) {
   return Math.max(12, Math.min(35, computed));
 }
 
-function startLevel(lvl) {
+async function startLevel(lvl) {
   currentLevel = lvl;
   levelConfig = getLevelConfig(lvl);
   score = 0;
