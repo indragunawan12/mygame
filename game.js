@@ -364,8 +364,27 @@ async function syncToCloud() {
 // ==========================================
 // INISIALISASI PAPAN & LOGIKA MATCH-3
 // ==========================================
+function syncObstacleCountsFromBoard() {
+  let ice = 0, jelly = 0, box = 0, stone = 0;
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const cell = board[r]?.[c];
+      if (!cell) continue;
+      if (cell.type === -2) ice++;
+      else if (cell.type === -3) jelly++;
+      else if (cell.type === -4) box++;
+      else if (cell.type === -5) stone++;
+    }
+  }
+  iceRemaining = ice;
+  jellyRemaining = jelly;
+  boxRemaining = box;
+  stoneRemaining = stone;
+  return ice + jelly + box + stone;
+}
+
 function countTotalObstaclesRemaining() {
-  return iceRemaining + jellyRemaining + boxRemaining + stoneRemaining;
+  return syncObstacleCountsFromBoard();
 }
 
 function calculateDynamicMoves(lvl, cfg) {
@@ -1565,6 +1584,7 @@ function shuffleBoard() {
 // UPDATE UI & CEK MENANG / KALAH
 // ==========================================
 function updateMissionUI() {
+  syncObstacleCountsFromBoard();
   document.getElementById("movesLeft").textContent = moves;
   document.getElementById("currentScore").textContent = score.toLocaleString("id-ID");
   document.getElementById("missionTitle").textContent = levelConfig.name || `Level ${currentLevel}`;
