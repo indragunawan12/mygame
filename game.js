@@ -704,8 +704,6 @@ function renderHoleLogos() {
     }
   }
 }
-  resizeBoardToFit();
-}
 // ==========================================
 // KONTROL SWIPE & TAP (RESPONSIF MOBILE & DESKTOP)
 // ==========================================
@@ -1851,16 +1849,14 @@ function resizeBoardToFit() {
   const rect = wrapper.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
 
-  // Kurangi padding bingkai glass (16px) agar pas mentok rapi tanpa terpotong
-  const availW = rect.width - 14;
-  const availH = rect.height - 14;
-  const finalSize = Math.floor(Math.max(240, Math.min(availW, availH, 480)));
+  const availW = rect.width - 12;
+  const availH = rect.height - 12;
+  const finalSize = Math.floor(Math.max(250, Math.min(availW, availH, 500)));
 
   boardEl.style.setProperty("--board-size", `${finalSize}px`);
 
-  // Hitung ukuran font emoji proporsional (~64% dari lebar 1 kotak) agar tidak kebesaran/terpotong
   const singleTile = (finalSize - 28) / BOARD_SIZE;
-  const fontPx = Math.floor(singleTile * 0.64);
+  const fontPx = Math.floor(singleTile * 0.66);
   boardEl.style.setProperty("--tile-font", `${fontPx}px`);
 }
 
