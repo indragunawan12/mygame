@@ -579,7 +579,7 @@ function renderBoard() {
       if (isObstacleType(cell.type)) {
         const def = OBSTACLE_DEFS[String(cell.type)];
         const hp = cell.hp || 1;
-        tileEl.className = `tile relative w-full h-full rounded-xl ${def.getClass(hp)} flex items-center justify-center text-3xl sm:text-4xl select-none ${destroyClass} ${hitCrackClass}`;
+        tileEl.className = `tile tile-emoji relative w-full h-full rounded-xl ${def.getClass(hp)} flex items-center justify-center select-none ${destroyClass} ${hitCrackClass}`;
         tileEl.textContent = def.getIcon(hp);
 
         // Tampilkan badge angka sisa ketahanan jika HP > 1
@@ -615,7 +615,7 @@ function renderBoard() {
       else if (cell.special === "bomb") specialClass = "special-bomb";
 
       const spawnClass = cell.spawnSpecial ? "tile-spawn-special" : "";
-      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${displayBg} border flex items-center justify-center text-3xl sm:text-4xl cursor-pointer select-none ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${specialClass} ${spawnClass} ${destroyClass}`;
+      tileEl.className = `tile tile-emoji relative w-full h-full rounded-xl bg-gradient-to-br ${displayBg} border flex items-center justify-center cursor-pointer select-none ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${specialClass} ${spawnClass} ${destroyClass}`;
       tileEl.textContent = displayIcon;
 
       applyFallAnimation(tileEl, cell, c);
