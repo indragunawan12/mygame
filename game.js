@@ -569,12 +569,7 @@ function handlePointerDown(e, r, c) {
       let targetR = originR;
       let targetC = originC;
 
-      const absX = Math.abs(dx);
-      const absY = Math.abs(dy);
-      if (absX > 14 && absY > 14 && absX / absY > 0.45 && absY / absX > 0.45) {
-        targetR += dy > 0 ? 1 : -1;
-        targetC += dx > 0 ? 1 : -1;
-      } else if (absX > absY) {
+      if (Math.abs(dx) > Math.abs(dy)) {
         targetC += dx > 0 ? 1 : -1;
       } else {
         targetR += dy > 0 ? 1 : -1;
@@ -623,10 +618,8 @@ function handleTileClick(r, c) {
     renderBoard();
     return;
   }
-  const dr = Math.abs(selectedTile.r - r);
-  const dc = Math.abs(selectedTile.c - c);
-  const isAdjacentOrDiagonal = (dr <= 1 && dc <= 1) && !(dr === 0 && dc === 0);
-  if (isAdjacentOrDiagonal && isSwappableCell(selectedTile.r, selectedTile.c) && isSwappableCell(r, c)) {
+  const isAdjacent = Math.abs(selectedTile.r - r) + Math.abs(selectedTile.c - c) === 1;
+  if (isAdjacent && isSwappableCell(selectedTile.r, selectedTile.c) && isSwappableCell(r, c)) {
     const prev = selectedTile;
     selectedTile = null;
     attemptSwap(prev.r, prev.c, r, c);
@@ -892,44 +885,6 @@ function analyzeMatches() {
         r = k;
       } else {
         r++;
-      }
-    }
-  }
-
-  // Cek Diagonal Miring Kiri (\ : baris+1, kolom+1)
-  for (let r = 0; r < BOARD_SIZE - 2; r++) {
-    for (let c = 0; c < BOARD_SIZE - 2; c++) {
-      const t = board[r][c].type;
-      if (t < 0 || board[r][c].special === "bomb") continue;
-      if (r > 0 && c > 0 && board[r-1][c-1].type === t && board[r-1][c-1].special !== "bomb") continue;
-
-      if (board[r+1][c+1].type === t && board[r+1][c+1].special !== "bomb" &&
-          board[r+2][c+2].type === t && board[r+2][c+2].special !== "bomb") {
-        let k = 0;
-        while (r + k < BOARD_SIZE && c + k < BOARD_SIZE &&
-               board[r+k][c+k].type === t && board[r+k][c+k].special !== "bomb") {
-          matchedSet.add(`${r+k},${c+k}`);
-          k++;
-        }
-      }
-    }
-  }
-
-  // Cek Diagonal Miring Kanan (/ : baris+1, kolom-1)
-  for (let r = 0; r < BOARD_SIZE - 2; r++) {
-    for (let c = 2; c < BOARD_SIZE; c++) {
-      const t = board[r][c].type;
-      if (t < 0 || board[r][c].special === "bomb") continue;
-      if (r > 0 && c < BOARD_SIZE - 1 && board[r-1][c+1].type === t && board[r-1][c+1].special !== "bomb") continue;
-
-      if (board[r+1][c-1].type === t && board[r+1][c-1].special !== "bomb" &&
-          board[r+2][c-2].type === t && board[r+2][c-2].special !== "bomb") {
-        let k = 0;
-        while (r + k < BOARD_SIZE && c - k >= 0 &&
-               board[r+k][c-k].type === t && board[r+k][c-k].special !== "bomb") {
-          matchedSet.add(`${r+k},${c-k}`);
-          k++;
-        }
       }
     }
   }
@@ -1275,7 +1230,7 @@ function findValidMove() {
   let bestMove = null;
   let maxScore = -1;
 
-  const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+  const dirs = [[0, 1], [1, 0]];
 
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
