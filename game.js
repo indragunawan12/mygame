@@ -1569,36 +1569,98 @@ function updateMissionUI() {
   document.getElementById("currentScore").textContent = score.toLocaleString("id-ID");
   document.getElementById("missionTitle").textContent = levelConfig.name || `Level ${currentLevel}`;
 
-  const descEl = document.getElementById("missionDesc");
-  const badgeEl = document.getElementById("missionTargetBadge");
+  const listEl = document.getElementById("missionTargetsList");
   const barEl = document.getElementById("missionProgress");
-  let pct = 0;
+  if (!listEl) return;
 
-  const totalObsRem = countTotalObstaclesRemaining();
+  // Kumpulkan semua target level secara konsisten (tidak berubah-ubah di tengah permainan)
+  const items = [];
+  let totalGoalUnits = 0;
+  let totalDoneUnits = 0;
 
-  if (levelConfig.type === "score" && totalObsRem === 0) {
-    badgeEl.textContent = "🎯";
-    descEl.textContent = `Capai ${levelConfig.targetScore.toLocaleString("id-ID")} Poin`;
-    pct = Math.min(100, (score / levelConfig.targetScore) * 100);
-  } else if (levelConfig.type === "ice" || levelConfig.type === "jelly" || levelConfig.type === "mixed" || totalObsRem > 0) {
-    let parts = [];
-    if (iceRemaining > 0) parts.push(`❄️${iceRemaining}`);
-    if (jellyRemaining > 0) parts.push(`🍯${jellyRemaining}`);
-    if (boxRemaining > 0) parts.push(`📦${boxRemaining}`);
-    if (stoneRemaining > 0) parts.push(`🪨${stoneRemaining}`);
+  // Hitung jumlah awal tiap rintangan agar item yang sudah selesai tetap tampil dengan tanda ✓
+  const initIce = levelConfig.type === "ice" ? (levelConfig.iceCount || 6) : (levelConfig.iceCount || 0);
+  const initJelly = levelConfig.type === "jelly" ? (levelConfig.jellyCount || 6) : (levelConfig.jellyCount || 0);
+  const initBox = levelConfig.boxCount || (currentLevel >= 5 && currentLevel % 3 === 2 ? Math.min(5, 2 + Math.floor(currentLevel / 6)) : 0);
+  const initStone = levelConfig.stoneCount || (currentLevel >= 12 && currentLevel % 4 === 0 ? Math.min(4, 1 + Math.floor((currentLevel - 10) / 5)) : 0);
 
-    badgeEl.textContent = levelConfig.type === "jelly" ? "🍯" : levelConfig.type === "mixed" ? "🧱" : "❄️";
-    descEl.textContent = parts.length > 0 ? `Hancurkan Rintangan: ${parts.join("  ")}` : "Semua Rintangan Bersih!";
-    const denom = Math.max(1, totalObstaclesStart);
-    pct = Math.min(100, ((denom - totalObsRem) / denom) * 100);
-  } else {
-    const icon = CANDIES[levelConfig.targetCandy].icon;
-    const rem = Math.max(0, levelConfig.targetCandyCount - collectedCount);
-    badgeEl.textContent = icon;
-    descEl.textContent = `Kumpulkan ${levelConfig.targetCandyCount} ${icon} (Sisa: ${rem})`;
-    pct = Math.min(100, (collectedCount / levelConfig.targetCandyCount) * 100);
+  const hasIce = initIce > 0 || iceRemaining > 0 || (currentLevel >= 10 && currentLevel % 5 === 0);
+  const hasJelly = initJelly > 0 || jellyRemaining > 0 || (currentLevel >= 10 && currentLevel % 5 === 0);
+  const hasBox = initBox > 0 || boxRemaining > 0 || (currentLevel >= 10 && currentLevel % 5 === 0);
+  const hasStone = initStone > 0 || stoneRemaining > 0 || (currentLevel >= 10 && currentLevel % 5 === 0);
+
+  if (hasIce) {
+    const startVal = Math.max(initIce, iceRemaining, currentLevel >= 10 && currentLevel % 5 === 0 ? 4 : 0);
+    items.push({ icon: "❄️", rem: iceRemaining, done: iceRemaining === 0 });
+    totalGoalUnits += startVal;
+    totalDoneUnits += Math.max(0, startVal - iceRemaining);
+  }
+  if (hasJelly) {
+    const startVal = Math.max(initJelly, jellyRemaining, currentLevel >= 10 && currentLevel % 5 === 0 ? 4 : 0);
+    items.push({ icon: "🍯", rem: jellyRemaining, done: jellyRemaining === 0 });
+    totalGoalUnits += startVal;
+    totalDoneUnits += Math.max(0, startVal - jellyRemaining);
+  }
+  if (hasBox) {
+    const startVal = Math.max(initBox, boxRemaining, currentLevel >= 10 && currentLevel % 5 === 0 ? 3 : 0);
+    items.push({ icon: "📦", rem: boxRemaining, done: boxRemaining === 0 });
+    totalGoalUnits += startVal;
+    totalDoneUnits += Math.max(0, startVal - boxRemaining);
+  }
+  if (hasStone) {
+    const startVal = Math.max(initStone, stoneRemaining, currentLevel >= 10 && currentLevel % 5 === 0 ? 2 : 0);
+    items.push({ icon: "🪨", rem: stoneRemaining, done: stoneRemaining === 0 });
+    totalGoalUnits += startVal;
+    totalDoneUnits += Math.max(0, startVal - stoneRemaining);
   }
 
+  if (levelConfig.type === "collect") {
+    const icon = CANDIES[levelConfig.targetCandy].icon;
+    const rem = Math.max(0, levelConfig.targetCandyCount - collectedCount);
+    items.push({ icon, rem, done: rem === 0 });
+    totalGoalUnits += levelConfig.targetCandyCount;
+    totalDoneUnits += Math.min(levelConfig.targetCandyCount, collectedCount);
+  }
+
+  if (levelConfig.type === "score") {
+    const remScore = Math.max(0, levelConfig.targetScore - score);
+    items.push({
+      icon: "🎯",
+      rem: remScore > 0 ? levelConfig.targetScore.toLocaleString("id-ID") : 0,
+      done: remScore === 0,
+      isScore: true
+    });
+    totalGoalUnits += levelConfig.targetScore;
+    totalDoneUnits += Math.min(levelConfig.targetScore, score);
+  }
+
+  // Render kartu ikon + badge angka sisa di pojok kanan bawah (gaya gambar referensi)
+  listEl.innerHTML = items
+    .map((item) => {
+      if (item.isScore) {
+        return `
+          <div class="relative flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/10 border ${item.done ? "border-emerald-400/50 bg-emerald-500/15" : "border-white/15"}">
+            <span class="text-xl leading-none">${item.icon}</span>
+            <span class="text-xs font-extrabold ${item.done ? "text-emerald-300" : "text-white"}">
+              ${item.done ? "✓ Selesai" : item.rem}
+            </span>
+          </div>
+        `;
+      }
+      return `
+        <div class="relative w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/10 border ${item.done ? "border-emerald-400/60 bg-emerald-500/15" : "border-white/15"} flex items-center justify-center shadow-inner">
+          <span class="text-2xl leading-none select-none">${item.icon}</span>
+          ${
+            item.done
+              ? `<span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black flex items-center justify-center shadow">✓</span>`
+              : `<span class="absolute -bottom-1 -right-1.5 min-w-[18px] px-1 rounded-md bg-slate-950/90 border border-white/25 text-[11px] font-black text-white text-center leading-tight shadow">${item.rem}</span>`
+          }
+        </div>
+      `;
+    })
+    .join("");
+
+  const pct = totalGoalUnits > 0 ? Math.min(100, (totalDoneUnits / totalGoalUnits) * 100) : 0;
   barEl.style.width = `${pct}%`;
 }
 
