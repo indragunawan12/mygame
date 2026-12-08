@@ -793,7 +793,21 @@ async function attemptSwap(r1, c1, r2, c2) {
   finishTurn();
 }
 
-function finishTurn() {
+async function finishTurn() {
+  // Pengaman: pastikan tidak ada sisa wrapped_armed yang tertinggal di papan
+  let leftoverBombs = new Set();
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (board[r][c]?.special === "wrapped_armed") {
+        leftoverBombs.add(`${r},${c}`);
+      }
+    }
+  }
+  if (leftoverBombs.size > 0) {
+    await destroySetWithChainReaction(leftoverBombs, 2);
+    await applyGravityAndCascade(2);
+  }
+
   if (!findValidMove()) {
     shuffleBoard();
     renderBoard();
@@ -1207,8 +1221,14 @@ async function destroySetWithChainReaction(coordSet, combo) {
       collectedCount++;
     }
 
+    const wasWrapped = cell.special === "wrapped";
     spawnParticles(r, c, color, idx === 0 ? `+${pts * processed.size}` : null);
-    if (cell.special !== "wrapped") {
+
+    if (wasWrapped) {
+      // Ubah ke fase ledakan kedua (💥) lalu ikut terhapus di siklus berikutnya
+      cell.special = "wrapped_armed";
+      cell.spawnSpecial = true;
+    } else {
       cell.destroying = true;
     }
 
@@ -1221,20 +1241,15 @@ async function destroySetWithChainReaction(coordSet, combo) {
   renderBoard();
   await sleep(250);
 
-  // Kosongkan kotak yang sudah selesai beranimasi hancur (rintangan yang HP > 0 tetap bertahan!)
+  // Kosongkan kotak yang sudah selesai beranimasi hancur
   processed.forEach(key => {
     const [r, c] = key.split(",").map(Number);
     const cell = board[r][c];
     if (!cell || !cell.destroying) return;
     cell.destroying = false;
-    if (cell.special === "wrapped") {
-      cell.special = "wrapped_armed";
-      cell.spawnSpecial = true;
-    } else {
-      cell.type = null;
-      cell.special = null;
-      cell.hp = 0;
-    }
+    cell.type = null;
+    cell.special = null;
+    cell.hp = 0;
   });
 }
 
@@ -1314,19 +1329,28 @@ async function applyGravityAndCascade(nextCombo) {
   const waitMs = Math.min(480, 260 + maxDropDistance * 32);
   await sleep(waitMs);
 
-  const nextMatchData = analyzeMatches();
-  if (nextMatchData.cells.length > 0) {
-    await processMatchesCascade(nextMatchData, nextCombo);
-    return;
-  }
-
-  // Picu ledakan kedua untuk Wrapped Candy (fase wrapped_armed)
+  // Picu ledakan kedua untuk semua Bom yang sudah aktif (fase wrapped_armed / 💥)
   let secondBlastSet = new Set();
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       if (board[r][c].special === "wrapped_armed") {
         secondBlastSet.add(`${r},${c}`);
       }
+    }
+  }
+
+  if (secondBlastSet.size > 0) {
+    await sleep(160);
+    await destroySetWithChainReaction(secondBlastSet, nextCombo);
+    await applyGravityAndCascade(nextCombo + 1);
+    return;
+  }
+
+  const nextMatchData = analyzeMatches();
+  if (nextMatchData.cells.length > 0) {
+    await processMatchesCascade(nextMatchData, nextCombo);
+    return;
+  }
     }
   }
 
