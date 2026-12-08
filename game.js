@@ -633,6 +633,7 @@ function renderBoard() {
       boardEl.appendChild(tileEl);
     }
   }
+  resizeBoardToFit();
 }
 // ==========================================
 // KONTROL SWIPE & TAP (RESPONSIF MOBILE & DESKTOP)
@@ -1771,11 +1772,36 @@ function sleep(ms) {
 // ==========================================
 // NAVIGASI OPENING <-> GAMEPLAY & START
 // ==========================================
+function resizeBoardToFit() {
+  const wrapper = document.getElementById("boardWrapper");
+  const boardEl = document.getElementById("board");
+  if (!wrapper || !boardEl) return;
+
+  const rect = wrapper.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  // Kurangi padding bingkai glass (16px) agar pas mentok rapi tanpa terpotong
+  const availW = rect.width - 14;
+  const availH = rect.height - 14;
+  const finalSize = Math.floor(Math.max(240, Math.min(availW, availH, 480)));
+
+  boardEl.style.setProperty("--board-size", `${finalSize}px`);
+
+  // Hitung ukuran font emoji proporsional (~64% dari lebar 1 kotak) agar tidak kebesaran/terpotong
+  const singleTile = (finalSize - 28) / BOARD_SIZE;
+  const fontPx = Math.floor(singleTile * 0.64);
+  boardEl.style.setProperty("--tile-font", `${fontPx}px`);
+}
+
+window.addEventListener("resize", resizeBoardToFit);
+window.addEventListener("orientationchange", () => setTimeout(resizeBoardToFit, 120));
+
 function showGameScreen() {
   document.getElementById("homeScreen").classList.add("hidden");
   const gameScreen = document.getElementById("gameScreen");
   gameScreen.classList.remove("hidden");
   gameScreen.classList.add("flex");
+  requestAnimationFrame(resizeBoardToFit);
 }
 
 function enterGameFromHome() {
