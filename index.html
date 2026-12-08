@@ -90,12 +90,13 @@
       animation: blockCrackHit 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
     #board {
-      width: min(calc(100vw - 1.5rem), calc(100dvh - 188px), 460px);
-      height: min(calc(100vw - 1.5rem), calc(100dvh - 188px), 460px);
+      width: var(--board-size, min(calc(100vw - 1.5rem), 460px));
+      height: var(--board-size, min(calc(100vw - 1.5rem), 460px));
     }
     .tile-emoji {
-      font-size: clamp(1.65rem, 7.2vw, 2.35rem);
+      font-size: var(--tile-font, 1.75rem);
       line-height: 1;
+      overflow: hidden;
     }
     @keyframes candyFall {
       0% {
@@ -349,7 +350,7 @@
     </div>
 
     <!-- Game Board -->
-    <div class="flex-1 min-h-0 flex items-center justify-center w-full">
+    <div id="boardWrapper" class="flex-1 min-h-0 flex items-center justify-center w-full">
       <div class="glass p-1.5 sm:p-2 rounded-2xl shadow-2xl relative flex items-center justify-center">
         <div id="board" class="grid grid-cols-8 grid-rows-8 gap-1 sm:gap-1.5 aspect-square touch-none select-none"></div>
       
