@@ -51,14 +51,43 @@
       z-index: 9;
     }
     .ice-layer {
-      background: linear-gradient(135deg, rgba(186, 230, 253, 0.65), rgba(56, 189, 248, 0.35));
-      border: 2px solid #bae6fd;
-      box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.85), 0 4px 10px rgba(56, 189, 248, 0.3);
+      background: linear-gradient(135deg, rgba(186, 230, 253, 0.55), rgba(56, 189, 248, 0.35)) !important;
+      box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.8), 0 0 8px rgba(56, 189, 248, 0.4);
+      border: 2px solid #bae6fd !important;
+    }
+    .ice-thick-layer {
+      background: linear-gradient(135deg, rgba(125, 211, 252, 0.8), rgba(2, 132, 199, 0.65)) !important;
+      box-shadow: inset 0 0 16px rgba(255, 255, 255, 0.95), 0 0 12px rgba(14, 165, 233, 0.65);
+      border: 2.5px solid #e0f2fe !important;
     }
     .jelly-layer {
-      background: linear-gradient(135deg, rgba(250, 204, 21, 0.35), rgba(245, 158, 11, 0.25));
-      border: 2px dashed rgba(253, 224, 71, 0.85);
-      box-shadow: inset 0 0 12px rgba(254, 240, 138, 0.45);
+      background: linear-gradient(135deg, rgba(253, 224, 71, 0.45), rgba(245, 158, 11, 0.35)) !important;
+      box-shadow: inset 0 0 14px rgba(254, 240, 138, 0.85), 0 0 10px rgba(245, 158, 11, 0.45);
+      border: 2px solid #fde047 !important;
+    }
+    .jelly-thick-layer {
+      background: linear-gradient(135deg, rgba(251, 191, 36, 0.78), rgba(180, 83, 9, 0.65)) !important;
+      box-shadow: inset 0 0 16px rgba(254, 243, 199, 0.9), 0 0 12px rgba(217, 119, 6, 0.6);
+      border: 2.5px solid #fef08a !important;
+    }
+    .wood-layer {
+      background: linear-gradient(135deg, rgba(180, 83, 9, 0.85), rgba(120, 53, 15, 0.9)) !important;
+      box-shadow: inset 0 0 10px rgba(253, 186, 116, 0.45), 0 3px 8px rgba(0, 0, 0, 0.45);
+      border: 2px solid #d97706 !important;
+    }
+    .stone-layer {
+      background: linear-gradient(135deg, rgba(71, 85, 105, 0.92), rgba(30, 41, 59, 0.96)) !important;
+      box-shadow: inset 0 0 12px rgba(148, 163, 184, 0.4), 0 3px 10px rgba(0, 0, 0, 0.6);
+      border: 2px solid #94a3b8 !important;
+    }
+    @keyframes blockCrackHit {
+      0% { transform: scale(1); filter: brightness(1); }
+      35% { transform: scale(1.16) rotate(-5deg); filter: brightness(1.65); }
+      70% { transform: scale(0.92) rotate(4deg); }
+      100% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+    }
+    .tile-hit-crack {
+      animation: blockCrackHit 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
     @keyframes candyFall {
       0% {
@@ -408,7 +437,7 @@
           <div class="space-y-1 text-[11px] text-slate-300 leading-relaxed">
             <p class="font-bold text-white">Cara Bermain:</p>
             <p>• Geser (slide) atau ketuk dua permata bersebelahan secara lurus untuk mencocokkan minimal <b>3 permata sama</b>.</p>
-            <p>• Pecahkan blok <b>Es ❄️</b> atau <b>Madu 🍯</b> dengan mencocokkan buah tepat di sebelahnya.</p>
+            <p>• Hancurkan rintangan di sebelahnya: <b>Es ❄️</b> & <b>Madu 🍯</b> (1× hit), <b>Es Kristal 🧊</b>, <b>Sarang Madu 🧇</b> & <b>Peti Kayu 📦</b> (2× hit), serta <b>Batu Obsidian 🪨</b> (3× hit).</p>
             <p>• Selesaikan target misi tiap level sebelum sisa langkah habis.</p>
           </div>
 
