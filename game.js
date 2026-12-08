@@ -565,9 +565,16 @@ function renderBoard() {
       const cell = board[r][c];
       const tileEl = document.createElement("div");
 
-      // Jika lubang (hole) atau sedang kosong (null)
-      if (!cell || cell.type === -1 || cell.type === null) {
+      // Jika sedang kosong sementara (null) saat jatuh
+      if (!cell || cell.type === null) {
         tileEl.className = "w-full h-full rounded-xl opacity-0 pointer-events-none";
+        boardEl.appendChild(tileEl);
+        continue;
+      }
+
+      // Jika lubang permanen (hole)
+      if (cell.type === -1) {
+        tileEl.className = "w-full h-full rounded-xl hole-tile pointer-events-none";
         boardEl.appendChild(tileEl);
         continue;
       }
@@ -633,6 +640,70 @@ function renderBoard() {
       boardEl.appendChild(tileEl);
     }
   }
+  renderHoleLogos();
+  resizeBoardToFit();
+}
+
+// Pasang logo game (icon.svg) secara otomatis di tengah lubang papan
+function renderHoleLogos() {
+  const layer = document.getElementById("boardHoleBadges");
+  if (!layer) return;
+  layer.innerHTML = "";
+
+  const isHole = (r, c) =>
+    r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r]?.[c]?.type === -1;
+
+  const visited = new Set();
+
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const key = `${r},${c}`;
+      if (!isHole(r, c) || visited.has(key)) continue;
+
+      // Cek apakah lubang membentuk blok 2x2 (seperti tengah papan Level 42)
+      if (
+        isHole(r, c + 1) &&
+        isHole(r + 1, c) &&
+        isHole(r + 1, c + 1) &&
+        !visited.has(`${r},${c + 1}`) &&
+        !visited.has(`${r + 1},${c}`) &&
+        !visited.has(`${r + 1},${c + 1}`)
+      ) {
+        visited.add(key);
+        visited.add(`${r},${c + 1}`);
+        visited.add(`${r + 1},${c}`);
+        visited.add(`${r + 1},${c + 1}`);
+
+        const badge = document.createElement("div");
+        badge.style.position = "absolute";
+        badge.style.left = `${(c / BOARD_SIZE) * 100}%`;
+        badge.style.top = `${(r / BOARD_SIZE) * 100}%`;
+        badge.style.width = `${(2 / BOARD_SIZE) * 100}%`;
+        badge.style.height = `${(2 / BOARD_SIZE) * 100}%`;
+        badge.className = "flex items-center justify-center p-1.5";
+        badge.innerHTML = `
+          <div class="w-full h-full rounded-2xl bg-slate-900/80 border border-indigo-400/25 shadow-inner flex items-center justify-center p-2">
+            <img src="icon.svg" alt="MyGame" class="w-full h-full object-contain opacity-85 drop-shadow" />
+          </div>
+        `;
+        layer.appendChild(badge);
+      } else {
+        visited.add(key);
+        const badge = document.createElement("div");
+        badge.style.position = "absolute";
+        badge.style.left = `${(c / BOARD_SIZE) * 100}%`;
+        badge.style.top = `${(r / BOARD_SIZE) * 100}%`;
+        badge.style.width = `${(1 / BOARD_SIZE) * 100}%`;
+        badge.style.height = `${(1 / BOARD_SIZE) * 100}%`;
+        badge.className = "flex items-center justify-center p-1";
+        badge.innerHTML = `
+          <img src="icon.svg" alt="MyGame" class="w-3/4 h-3/4 object-contain opacity-45" />
+        `;
+        layer.appendChild(badge);
+      }
+    }
+  }
+}
   resizeBoardToFit();
 }
 // ==========================================
@@ -1790,6 +1861,28 @@ function resizeBoardToFit() {
   // Hitung ukuran font emoji proporsional (~64% dari lebar 1 kotak) agar tidak kebesaran/terpotong
   const singleTile = (finalSize - 28) / BOARD_SIZE;
   const fontPx = Math.floor(singleTile * 0.64);
+  boardEl.style.setProperty("--tile-font", `${fontPx}px`);
+}
+
+window.addEventListener("resize", resizeBoardToFit);
+window.addEventListener("orientationchange", () => setTimeout(resizeBoardToFit, 120));
+
+function resizeBoardToFit() {
+  const wrapper = document.getElementById("boardWrapper");
+  const boardEl = document.getElementById("board");
+  if (!wrapper || !boardEl) return;
+
+  const rect = wrapper.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) return;
+
+  const availW = rect.width - 12;
+  const availH = rect.height - 12;
+  const finalSize = Math.floor(Math.max(250, Math.min(availW, availH, 500)));
+
+  boardEl.style.setProperty("--board-size", `${finalSize}px`);
+
+  const singleTile = (finalSize - 28) / BOARD_SIZE;
+  const fontPx = Math.floor(singleTile * 0.66);
   boardEl.style.setProperty("--tile-font", `${fontPx}px`);
 }
 
