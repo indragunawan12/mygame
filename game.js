@@ -65,6 +65,38 @@ const SPECIAL_ITEMS = {
   bomb:          { icon: "🌈", bg: "" }
 };
 
+
+const OBSTACLE_DEFS = {
+  "-2": {
+    getIcon: (hp) => (hp >= 2 ? "🧊" : "❄️"),
+    getClass: (hp) => (hp >= 2 ? "ice-thick-layer" : "ice-layer"),
+    color: "#7dd3fc",
+    points: 55
+  },
+  "-3": {
+    getIcon: (hp) => (hp >= 2 ? "🧇" : "🍯"),
+    getClass: (hp) => (hp >= 2 ? "jelly-thick-layer" : "jelly-layer"),
+    color: "#fde047",
+    points: 50
+  },
+  "-4": {
+    getIcon: () => "📦",
+    getClass: () => "wood-layer",
+    color: "#fb923c",
+    points: 75
+  },
+  "-5": {
+    getIcon: () => "🪨",
+    getClass: () => "stone-layer",
+    color: "#94a3b8",
+    points: 110
+  }
+};
+
+function isObstacleType(t) {
+  return t === -2 || t === -3 || t === -4 || t === -5;
+}
+
 function rollNaturalSpecial(chance = 0.045) {
   if (Math.random() > chance) return null;
   const r = Math.random();
@@ -92,6 +124,9 @@ let moves = 20;
 let collectedCount = 0;
 let iceRemaining = 0;
 let jellyRemaining = 0;
+let boxRemaining = 0;
+let stoneRemaining = 0;
+let totalObstaclesStart = 0;
 let selectedTile = null;
 let isAnimating = false;
 let hintPair = null;
@@ -248,7 +283,10 @@ function saveBoardSession() {
     moves,
     collectedCount,
     iceRemaining,
-    jellyRemaining
+    jellyRemaining,
+    boxRemaining,
+    stoneRemaining,
+    totalObstaclesStart
   };
   localStorage.setItem("mygame_active_board_v1", JSON.stringify(sessionData));
 }
@@ -271,6 +309,9 @@ function resumeOrStartLevel() {
         collectedCount = s.collectedCount || 0;
         iceRemaining = s.iceRemaining || 0;
         jellyRemaining = s.jellyRemaining || 0;
+        boxRemaining = s.boxRemaining || 0;
+        stoneRemaining = s.stoneRemaining || 0;
+        totalObstaclesStart = s.totalObstaclesStart || countTotalObstaclesRemaining();
         selectedTile = null;
         hintPair = null;
         isAnimating = false;
@@ -323,18 +364,26 @@ async function syncToCloud() {
 // ==========================================
 // INISIALISASI PAPAN & LOGIKA MATCH-3
 // ==========================================
+function countTotalObstaclesRemaining() {
+  return iceRemaining + jellyRemaining + boxRemaining + stoneRemaining;
+}
+
 function calculateDynamicMoves(lvl, cfg) {
   const baseMoves = cfg.moves || 22;
-  const difficultyPenalty = Math.floor((lvl - 1) / 4);
+  const difficultyPenalty = Math.floor((lvl - 1) / 5);
   const varietyPenalty = Math.max(0, (cfg.candyTypes - 4) * 2);
   let missionBonus = 0;
 
-  if (cfg.type === "ice") missionBonus = Math.ceil((cfg.iceCount || 6) * 0.45);
-  else if (cfg.type === "jelly") missionBonus = Math.ceil((cfg.jellyCount || 6) * 0.45);
-  else if (cfg.type === "collect") missionBonus = Math.ceil((cfg.targetCandyCount || 12) * 0.25);
+  if (cfg.type === "ice" || cfg.type === "jelly" || cfg.type === "mixed") {
+    const obsCount = (cfg.iceCount || 0) + (cfg.jellyCount || 0) + (cfg.boxCount || 0) + (cfg.stoneCount || 0);
+    const hardBonus = lvl >= 7 ? Math.ceil(obsCount * 0.35) : 0;
+    missionBonus = Math.ceil(obsCount * 0.5) + hardBonus;
+  } else if (cfg.type === "collect") {
+    missionBonus = Math.ceil((cfg.targetCandyCount || 12) * 0.3);
+  }
 
   const computed = baseMoves - difficultyPenalty - varietyPenalty + missionBonus;
-  return Math.max(12, Math.min(35, computed));
+  return Math.max(14, Math.min(38, computed));
 }
 
 async function startLevel(lvl) {
@@ -345,6 +394,9 @@ async function startLevel(lvl) {
   collectedCount = 0;
   iceRemaining = 0;
   jellyRemaining = 0;
+  boxRemaining = 0;
+  stoneRemaining = 0;
+  totalObstaclesStart = 0;
   selectedTile = null;
   hintPair = null;
   isAnimating = false;
@@ -369,28 +421,68 @@ async function startLevel(lvl) {
     }
   }
 
-  // Rintangan Es Murni (-2) atau Madu Murni (-3) tanpa buah di dalamnya
-  if (levelConfig.type === "ice" || levelConfig.type === "jelly") {
-    let candidates = [];
-    for (let r = 0; r < BOARD_SIZE; r++) {
-      for (let c = 0; c < BOARD_SIZE; c++) {
-        if (board[r][c].type >= 0) candidates.push([r, c]);
-      }
-    }
-    candidates.sort(() => Math.random() - 0.5);
-    const count = levelConfig.type === "ice" ? levelConfig.iceCount : levelConfig.jellyCount;
-    const target = Math.min(count, candidates.length);
-    for (let i = 0; i < target; i++) {
-      const [ir, ic] = candidates[i];
-      if (levelConfig.type === "ice") {
-        board[ir][ic] = { type: -2, ice: true, jelly: false, special: null, isNew: true };
-        iceRemaining++;
-      } else {
-        board[ir][ic] = { type: -3, ice: false, jelly: true, special: null, isNew: true };
-        jellyRemaining++;
-      }
+// Rintangan Multi-Hit: Es (-2), Madu (-3), Peti Kayu (-4), dan Batu Obsidian (-5)
+  let candidates = [];
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (board[r][c].type >= 0) candidates.push([r, c]);
     }
   }
+  candidates.sort(() => Math.random() - 0.5);
+
+  const placeObstacles = (obsType, count, getHpFn) => {
+    for (let i = 0; i < count && candidates.length > 0; i++) {
+      const [ir, ic] = candidates.pop();
+      const hp = getHpFn(i);
+      board[ir][ic] = {
+        type: obsType,
+        hp,
+        maxHp: hp,
+        ice: obsType === -2,
+        jelly: obsType === -3,
+        special: null,
+        isNew: true
+      };
+      if (obsType === -2) iceRemaining++;
+      else if (obsType === -3) jellyRemaining++;
+      else if (obsType === -4) boxRemaining++;
+      else if (obsType === -5) stoneRemaining++;
+      totalObstaclesStart++;
+    }
+  };
+
+  // Hitung komposisi rintangan sesuai level
+  let iceToSpawn = levelConfig.type === "ice" ? (levelConfig.iceCount || 6) : (levelConfig.iceCount || 0);
+  let jellyToSpawn = levelConfig.type === "jelly" ? (levelConfig.jellyCount || 6) : (levelConfig.jellyCount || 0);
+  let boxToSpawn = levelConfig.boxCount || (lvl >= 5 && lvl % 3 === 2 ? Math.min(5, 2 + Math.floor(lvl / 6)) : 0);
+  let stoneToSpawn = levelConfig.stoneCount || (lvl >= 12 && lvl % 4 === 0 ? Math.min(4, 1 + Math.floor((lvl - 10) / 5)) : 0);
+
+  // Level kelipatan 5 setelah level 10 jadi mode Campuran (Mixed Obstacles)
+  if (lvl >= 10 && lvl % 5 === 0) {
+    levelConfig = { ...levelConfig, type: "mixed", name: `Tantangan Campuran Lv.${lvl}` };
+    iceToSpawn = Math.max(iceToSpawn, 4);
+    jellyToSpawn = Math.max(jellyToSpawn, 4);
+    boxToSpawn = Math.max(boxToSpawn, 3);
+    stoneToSpawn = Math.max(stoneToSpawn, 2);
+  }
+
+  // Mulai level 7+, sebagian Es menjadi Es Kristal (2 HP); level 14+ mayoritas 2 HP
+  placeObstacles(-2, iceToSpawn, () => {
+    if (lvl >= 14) return Math.random() < 0.75 ? 2 : 1;
+    if (lvl >= 7) return Math.random() < 0.45 ? 2 : 1;
+    return 1;
+  });
+
+  // Mulai level 10+, sebagian Madu menjadi Sarang Madu Kental (2 HP)
+  placeObstacles(-3, jellyToSpawn, () => {
+    if (lvl >= 16) return Math.random() < 0.75 ? 2 : 1;
+    if (lvl >= 10) return Math.random() < 0.45 ? 2 : 1;
+    return 1;
+  });
+
+  // Peti Kayu (selalu 2 HP) & Batu Obsidian (selalu 3 HP)
+  placeObstacles(-4, boxToSpawn, () => 2);
+  placeObstacles(-5, stoneToSpawn, () => 3);
 
   updateMissionUI();
   renderBoard();
@@ -481,23 +573,26 @@ function renderBoard() {
       }
 
       const destroyClass = cell.destroying ? "tile-destroying" : "";
+      const hitCrackClass = cell.justHit ? "tile-hit-crack" : "";
 
-      // Render Blok Es Murni (-2) tanpa buah di dalamnya
-      if (cell.type === -2 || cell.ice) {
-        tileEl.className = `tile relative w-full h-full rounded-xl ice-layer flex items-center justify-center text-3xl sm:text-4xl select-none ${destroyClass}`;
-        tileEl.textContent = "❄️";
+      // Render Semua Blok Rintangan Murni (-2 Es, -3 Madu, -4 Peti Kayu, -5 Batu Obsidian)
+      if (isObstacleType(cell.type)) {
+        const def = OBSTACLE_DEFS[String(cell.type)];
+        const hp = cell.hp || 1;
+        tileEl.className = `tile relative w-full h-full rounded-xl ${def.getClass(hp)} flex items-center justify-center text-3xl sm:text-4xl select-none ${destroyClass} ${hitCrackClass}`;
+        tileEl.textContent = def.getIcon(hp);
+
+        // Tampilkan badge angka sisa ketahanan jika HP > 1
+        if (hp > 1) {
+          const hpBadge = document.createElement("span");
+          hpBadge.className = "absolute bottom-0.5 right-1 px-1.5 py-0.2 rounded-md bg-slate-950/80 border border-white/25 text-[10px] font-black text-white leading-tight shadow";
+          hpBadge.textContent = hp;
+          tileEl.appendChild(hpBadge);
+        }
+
         applyFallAnimation(tileEl, cell, c);
         cell.isNew = false;
-        boardEl.appendChild(tileEl);
-        continue;
-      }
-
-      // Render Blok Madu Murni (-3) tanpa buah di dalamnya
-      if (cell.type === -3 || cell.jelly) {
-        tileEl.className = `tile relative w-full h-full rounded-xl jelly-layer flex items-center justify-center text-3xl sm:text-4xl select-none ${destroyClass}`;
-        tileEl.textContent = "🍯";
-        applyFallAnimation(tileEl, cell, c);
-        cell.isNew = false;
+        cell.justHit = false;
         boardEl.appendChild(tileEl);
         continue;
       }
@@ -980,8 +1075,7 @@ function pickSmartTargets(count = 1, excludeSet = new Set()) {
       if (!cell || cell.type === -1 || cell.type === null || excludeSet.has(key)) continue;
 
       if (
-        (levelConfig.type === "ice" && cell.ice) ||
-        (levelConfig.type === "jelly" && cell.jelly) ||
+        isObstacleType(cell.type) ||
         (levelConfig.type === "collect" && cell.type === levelConfig.targetCandy)
       ) {
         priority.push({ r, c });
@@ -1057,12 +1151,13 @@ async function destroySetWithChainReaction(coordSet, combo) {
     }
   }
 
+  // Sertakan rintangan yang bersentuhan langsung dengan buah yang meledak/cocok
   const initialTargets = Array.from(processed);
   initialTargets.forEach(key => {
     const [r, c] = key.split(",").map(Number);
     const neighbors = [[r-1, c], [r+1, c], [r, c-1], [r, c+1]];
     neighbors.forEach(([nr, nc]) => {
-      if (isValidCell(nr, nc) && (board[nr][nc].type === -2 || board[nr][nc].type === -3)) {
+      if (isValidCell(nr, nc) && isObstacleType(board[nr][nc].type)) {
         processed.add(`${nr},${nc}`);
       }
     });
@@ -1079,23 +1174,37 @@ async function destroySetWithChainReaction(coordSet, combo) {
     const cell = board[r][c];
     if (!cell || cell.type === -1 || cell.type === null) return;
 
-    const isIceBlock = cell.type === -2 || cell.ice;
-    const isJellyBlock = cell.type === -3 || cell.jelly;
-    const color = isIceBlock ? "#7dd3fc" : isJellyBlock ? "#fde047" : PARTICLE_COLORS[cell.type] || "#ffffff";
     const pts = 35 * combo;
 
+    // Jika kotak adalah Blok Rintangan Multi-Hit (-2, -3, -4, -5)
+    if (isObstacleType(cell.type)) {
+      const def = OBSTACLE_DEFS[String(cell.type)];
+      cell.hp = (cell.hp || 1) - 1;
+      spawnParticles(r, c, def.color, cell.hp > 0 ? "CRACK!" : `+${def.points}`);
+
+      if (cell.hp > 0) {
+        // Belum pecah sepenuhnya -> retak & turun tingkat
+        cell.justHit = true;
+        score += 25;
+      } else {
+        // HP habis -> hancur total!
+        if (cell.type === -2) iceRemaining = Math.max(0, iceRemaining - 1);
+        else if (cell.type === -3) jellyRemaining = Math.max(0, jellyRemaining - 1);
+        else if (cell.type === -4) boxRemaining = Math.max(0, boxRemaining - 1);
+        else if (cell.type === -5) stoneRemaining = Math.max(0, stoneRemaining - 1);
+
+        cell.ice = false;
+        cell.jelly = false;
+        cell.destroying = true;
+        score += def.points;
+      }
+      idx++;
+      return;
+    }
+
+    const color = PARTICLE_COLORS[cell.type] || "#ffffff";
     if (levelConfig.type === "collect" && cell.type === levelConfig.targetCandy) {
       collectedCount++;
-    }
-    if (isIceBlock) {
-      cell.ice = false;
-      iceRemaining = Math.max(0, iceRemaining - 1);
-      score += 50;
-    }
-    if (isJellyBlock) {
-      cell.jelly = false;
-      jellyRemaining = Math.max(0, jellyRemaining - 1);
-      score += 40;
     }
 
     spawnParticles(r, c, color, idx === 0 ? `+${pts * processed.size}` : null);
@@ -1107,16 +1216,16 @@ async function destroySetWithChainReaction(coordSet, combo) {
     idx++;
   });
 
-  // Render fase animasi mengecil/meledak dulu sebelum kotak dikosongkan
+  // Render fase animasi retak / mengecil dulu sebelum kotak dikosongkan
   updateMissionUI();
   renderBoard();
   await sleep(250);
 
-  // Kosongkan kotak yang sudah selesai beranimasi hancur
+  // Kosongkan kotak yang sudah selesai beranimasi hancur (rintangan yang HP > 0 tetap bertahan!)
   processed.forEach(key => {
     const [r, c] = key.split(",").map(Number);
     const cell = board[r][c];
-    if (!cell) return;
+    if (!cell || !cell.destroying) return;
     cell.destroying = false;
     if (cell.special === "wrapped") {
       cell.special = "wrapped_armed";
@@ -1124,6 +1233,7 @@ async function destroySetWithChainReaction(coordSet, combo) {
     } else {
       cell.type = null;
       cell.special = null;
+      cell.hp = 0;
     }
   });
 }
@@ -1154,11 +1264,13 @@ async function applyGravityAndCascade(nextCombo) {
   // Gravitasi jatuh ke bawah beserta perhitungan jarak jatuh tiap kotak
   for (let c = 0; c < BOARD_SIZE; c++) {
     let validCells = [];
-    for (let r = BOARD_SIZE - 1; r >= 0; r--) {
+   for (let r = BOARD_SIZE - 1; r >= 0; r--) {
       if (board[r][c].type !== -1 && board[r][c].type !== null) {
         validCells.push({
           fromRow: r,
           type: board[r][c].type,
+          hp: board[r][c].hp || 0,
+          maxHp: board[r][c].maxHp || 0,
           special: board[r][c].special || null,
           spawnSpecial: board[r][c].spawnSpecial || false,
           ice: board[r][c].type === -2,
@@ -1174,6 +1286,8 @@ async function applyGravityAndCascade(nextCombo) {
         const dropDist = r - validCells[idx].fromRow;
         if (dropDist > maxDropDistance) maxDropDistance = dropDist;
         board[r][c].type = validCells[idx].type;
+        board[r][c].hp = validCells[idx].hp;
+        board[r][c].maxHp = validCells[idx].maxHp;
         board[r][c].special = validCells[idx].special;
         board[r][c].spawnSpecial = validCells[idx].spawnSpecial;
         board[r][c].ice = validCells[idx].ice;
@@ -1276,9 +1390,8 @@ function findValidMove() {
 
             const adj = [[m.r-1, m.c], [m.r+1, m.c], [m.r, m.c-1], [m.r, m.c+1]];
             adj.forEach(([ar, ac]) => {
-              if (isValidCell(ar, ac)) {
-                if (levelConfig.type === "ice" && board[ar][ac].type === -2) movePriority += 45;
-                if (levelConfig.type === "jelly" && board[ar][ac].type === -3) movePriority += 45;
+              if (isValidCell(ar, ac) && isObstacleType(board[ar][ac].type)) {
+                movePriority += 45 + (board[ar][ac].hp || 1) * 10;
               }
             });
           });
@@ -1375,18 +1488,23 @@ function updateMissionUI() {
   const barEl = document.getElementById("missionProgress");
   let pct = 0;
 
-  if (levelConfig.type === "score") {
+  const totalObsRem = countTotalObstaclesRemaining();
+
+  if (levelConfig.type === "score" && totalObsRem === 0) {
     badgeEl.textContent = "🎯";
     descEl.textContent = `Capai ${levelConfig.targetScore.toLocaleString("id-ID")} Poin`;
     pct = Math.min(100, (score / levelConfig.targetScore) * 100);
-  } else if (levelConfig.type === "ice") {
-    badgeEl.textContent = "❄️";
-    descEl.textContent = `Pecahkan Blok Es (Sisa: ${iceRemaining})`;
-    pct = Math.min(100, ((levelConfig.iceCount - iceRemaining) / levelConfig.iceCount) * 100);
-  } else if (levelConfig.type === "jelly") {
-    badgeEl.textContent = "🍯";
-    descEl.textContent = `Bersihkan Jelly Emas (Sisa: ${jellyRemaining})`;
-    pct = Math.min(100, ((levelConfig.jellyCount - jellyRemaining) / levelConfig.jellyCount) * 100);
+  } else if (levelConfig.type === "ice" || levelConfig.type === "jelly" || levelConfig.type === "mixed" || totalObsRem > 0) {
+    let parts = [];
+    if (iceRemaining > 0) parts.push(`❄️${iceRemaining}`);
+    if (jellyRemaining > 0) parts.push(`🍯${jellyRemaining}`);
+    if (boxRemaining > 0) parts.push(`📦${boxRemaining}`);
+    if (stoneRemaining > 0) parts.push(`🪨${stoneRemaining}`);
+
+    badgeEl.textContent = levelConfig.type === "jelly" ? "🍯" : levelConfig.type === "mixed" ? "🧱" : "❄️";
+    descEl.textContent = parts.length > 0 ? `Hancurkan Rintangan: ${parts.join("  ")}` : "Semua Rintangan Bersih!";
+    const denom = Math.max(1, totalObstaclesStart);
+    pct = Math.min(100, ((denom - totalObsRem) / denom) * 100);
   } else {
     const icon = CANDIES[levelConfig.targetCandy].icon;
     const rem = Math.max(0, levelConfig.targetCandyCount - collectedCount);
@@ -1400,10 +1518,15 @@ function updateMissionUI() {
 
 function checkGameState() {
   let isWin = false;
-  if (levelConfig.type === "score" && score >= levelConfig.targetScore) isWin = true;
-  if (levelConfig.type === "ice" && iceRemaining === 0) isWin = true;
-  if (levelConfig.type === "jelly" && jellyRemaining === 0) isWin = true;
-  if (levelConfig.type === "collect" && collectedCount >= levelConfig.targetCandyCount) isWin = true;
+  const totalObsRem = countTotalObstaclesRemaining();
+
+  if (levelConfig.type === "score") {
+    isWin = score >= levelConfig.targetScore && totalObsRem === 0;
+  } else if (levelConfig.type === "ice" || levelConfig.type === "jelly" || levelConfig.type === "mixed") {
+    isWin = totalObsRem === 0;
+  } else if (levelConfig.type === "collect") {
+    isWin = collectedCount >= levelConfig.targetCandyCount && totalObsRem === 0;
+  }
 
   if (isWin) {
     clearBoardSession();
