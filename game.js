@@ -56,6 +56,25 @@ const CANDIES = [
   { id: 5, icon: "🍊", bg: "from-orange-400/30 to-amber-600/30 border-orange-400/40" }
 ];
 
+const SPECIAL_ITEMS = {
+  fish:          { icon: "🚀", bg: "from-emerald-500/45 to-teal-600/45 border-emerald-300" },
+  striped_h:     { icon: "↔️", bg: "from-sky-500/45 to-blue-600/45 border-sky-300" },
+  striped_v:     { icon: "↕️", bg: "from-rose-500/45 to-pink-600/45 border-rose-300" },
+  wrapped:       { icon: "💣", bg: "from-amber-500/45 to-orange-600/45 border-amber-300" },
+  wrapped_armed: { icon: "💥", bg: "from-orange-500/60 to-red-600/60 border-orange-300" },
+  bomb:          { icon: "🌈", bg: "" }
+};
+
+function rollNaturalSpecial(chance = 0.045) {
+  if (Math.random() > chance) return null;
+  const r = Math.random();
+  if (r < 0.34) return "fish";
+  if (r < 0.56) return "striped_h";
+  if (r < 0.78) return "striped_v";
+  if (r < 0.93) return "wrapped";
+  return "bomb";
+}
+
 let playerState = {
   username: null,
   passwordHash: null, // Hanya menyimpan hash, bukan plain password
@@ -244,11 +263,25 @@ async function syncToCloud() {
 // ==========================================
 // INISIALISASI PAPAN & LOGIKA MATCH-3
 // ==========================================
+function calculateDynamicMoves(lvl, cfg) {
+  const baseMoves = cfg.moves || 22;
+  const difficultyPenalty = Math.floor((lvl - 1) / 4);
+  const varietyPenalty = Math.max(0, (cfg.candyTypes - 4) * 2);
+  let missionBonus = 0;
+
+  if (cfg.type === "ice") missionBonus = Math.ceil((cfg.iceCount || 6) * 0.45);
+  else if (cfg.type === "jelly") missionBonus = Math.ceil((cfg.jellyCount || 6) * 0.45);
+  else if (cfg.type === "collect") missionBonus = Math.ceil((cfg.targetCandyCount || 12) * 0.25);
+
+  const computed = baseMoves - difficultyPenalty - varietyPenalty + missionBonus;
+  return Math.max(12, Math.min(35, computed));
+}
+
 function startLevel(lvl) {
   currentLevel = lvl;
   levelConfig = getLevelConfig(lvl);
   score = 0;
-  moves = levelConfig.moves;
+  moves = calculateDynamicMoves(lvl, levelConfig);
   collectedCount = 0;
   iceRemaining = 0;
   jellyRemaining = 0;
@@ -267,26 +300,30 @@ function startLevel(lvl) {
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       if (holeSet.has(`${r},${c}`)) {
-        board[r][c] = { type: -1, ice: false };
+        board[r][c] = { type: -1, ice: false, jelly: false };
         continue;
       }
       let validTypes = [];
       for (let t = 0; t < levelConfig.candyTypes; t++) {
         const matchLeft = c >= 2 && board[r][c-1]?.type === t && board[r][c-2]?.type === t;
         const matchUp = r >= 2 && board[r-1][c]?.type === t && board[r-2][c]?.type === t;
-        if (!matchLeft && !matchUp) validTypes.push(t);
+        const matchDiagL = r >= 2 && c >= 2 && board[r-1][c-1]?.type === t && board[r-2][c-2]?.type === t;
+        const matchDiagR = r >= 2 && c <= BOARD_SIZE - 3 && board[r-1][c+1]?.type === t && board[r-2][c+2]?.type === t;
+        if (!matchLeft && !matchUp && !matchDiagL && !matchDiagR) validTypes.push(t);
       }
-      const chosenType = validTypes[Math.floor(Math.random() * validTypes.length)];
-      board[r][c] = { type: chosenType, ice: false, jelly: false, isNew: true };
+      const pool = validTypes.length > 0 ? validTypes : [0, 1, 2, 3];
+      const chosenType = pool[Math.floor(Math.random() * pool.length)];
+      const naturalSp = rollNaturalSpecial(0.035);
+      board[r][c] = { type: chosenType, special: naturalSp, ice: false, jelly: false, isNew: true };
     }
   }
 
-  // Rintangan Es (ice) atau Jelly (jelly)
+  // Rintangan Es Murni (-2) atau Madu Murni (-3) tanpa buah di dalamnya
   if (levelConfig.type === "ice" || levelConfig.type === "jelly") {
     let candidates = [];
     for (let r = 0; r < BOARD_SIZE; r++) {
       for (let c = 0; c < BOARD_SIZE; c++) {
-        if (board[r][c].type !== -1) candidates.push([r, c]);
+        if (board[r][c].type >= 0) candidates.push([r, c]);
       }
     }
     candidates.sort(() => Math.random() - 0.5);
@@ -295,10 +332,10 @@ function startLevel(lvl) {
     for (let i = 0; i < target; i++) {
       const [ir, ic] = candidates[i];
       if (levelConfig.type === "ice") {
-        board[ir][ic].ice = true;
+        board[ir][ic] = { type: -2, ice: true, jelly: false, special: null, isNew: true };
         iceRemaining++;
       } else {
-        board[ir][ic].jelly = true;
+        board[ir][ic] = { type: -3, ice: false, jelly: true, special: null, isNew: true };
         jellyRemaining++;
       }
     }
@@ -328,8 +365,20 @@ function renderBoard() {
         continue;
       }
 
-      if (!cell || cell.type === -1 || cell.type === null) {
-        tileEl.className = "w-full h-full rounded-xl opacity-0 pointer-events-none";
+      // Render Blok Es Murni (-2) tanpa buah di dalamnya
+      if (cell.type === -2 || cell.ice) {
+        tileEl.className = `tile relative w-full h-full rounded-xl ice-layer flex items-center justify-center text-2xl sm:text-3xl select-none ${cell.isNew ? "tile-drop" : ""}`;
+        tileEl.textContent = "❄️";
+        cell.isNew = false;
+        boardEl.appendChild(tileEl);
+        continue;
+      }
+
+      // Render Blok Madu Murni (-3) tanpa buah di dalamnya
+      if (cell.type === -3 || cell.jelly) {
+        tileEl.className = `tile relative w-full h-full rounded-xl jelly-layer flex items-center justify-center text-2xl sm:text-3xl select-none ${cell.isNew ? "tile-drop" : ""}`;
+        tileEl.textContent = "🍯";
+        cell.isNew = false;
         boardEl.appendChild(tileEl);
         continue;
       }
@@ -338,8 +387,10 @@ function renderBoard() {
       const isHint = playerState.hintEnabled && hintPair &&
         ((hintPair[0].r === r && hintPair[0].c === c) || (hintPair[1].r === r && hintPair[1].c === c));
 
-      const isBomb = cell.special === "bomb";
-      const candy = isBomb ? { icon: "🌈", bg: "" } : CANDIES[cell.type];
+      const baseCandy = CANDIES[cell.type] || CANDIES[0];
+      const spInfo = cell.special ? SPECIAL_ITEMS[cell.special] : null;
+      const displayIcon = spInfo ? spInfo.icon : baseCandy.icon;
+      const displayBg = spInfo ? (spInfo.bg || baseCandy.bg) : baseCandy.bg;
 
       let specialClass = "";
       if (cell.special === "striped_h") specialClass = "special-striped-h";
@@ -349,41 +400,15 @@ function renderBoard() {
       else if (cell.special === "fish") specialClass = "special-fish";
       else if (cell.special === "bomb") specialClass = "special-bomb";
 
-      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${candy.bg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${cell.ice ? "ice-layer" : ""} ${cell.jelly ? "jelly-layer" : ""} ${specialClass}`;
-      tileEl.textContent = candy.icon;
+      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${displayBg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${specialClass}`;
+      tileEl.textContent = displayIcon;
       cell.isNew = false;
 
-      // Badge indikator permen spesial
-      if (cell.special === "striped_h") {
-        const sp = document.createElement("span");
-        sp.className = "absolute inset-x-0.5 h-1 bg-white/85 rounded-full shadow pointer-events-none";
-        tileEl.appendChild(sp);
-      } else if (cell.special === "striped_v") {
-        const sp = document.createElement("span");
-        sp.className = "absolute inset-y-0.5 w-1 bg-white/85 rounded-full shadow pointer-events-none";
-        tileEl.appendChild(sp);
-      } else if (cell.special === "wrapped" || cell.special === "wrapped_armed") {
-        const sp = document.createElement("span");
-        sp.className = "absolute top-0.5 left-1 text-[10px] drop-shadow";
-        sp.textContent = cell.special === "wrapped_armed" ? "🔥" : "🎁";
-        tileEl.appendChild(sp);
-      } else if (cell.special === "fish") {
-        const sp = document.createElement("span");
-        sp.className = "absolute top-0.5 left-1 text-[10px] drop-shadow";
-        sp.textContent = "🚀";
-        tileEl.appendChild(sp);
-      }
-
-      if (cell.ice) {
-        const badge = document.createElement("span");
-        badge.className = "absolute top-0.5 right-1 text-[10px] drop-shadow";
-        badge.textContent = "❄️";
-        tileEl.appendChild(badge);
-      } else if (cell.jelly) {
-        const badge = document.createElement("span");
-        badge.className = "absolute bottom-0.5 right-1 text-[9px] drop-shadow";
-        badge.textContent = "🍯";
-        tileEl.appendChild(badge);
+      if (spInfo && cell.special !== "bomb") {
+        const colorDot = document.createElement("span");
+        colorDot.className = "absolute bottom-0.5 right-1 text-[10px] leading-none drop-shadow pointer-events-none";
+        colorDot.textContent = baseCandy.icon;
+        tileEl.appendChild(colorDot);
       }
 
       tileEl.addEventListener("pointerdown", (e) => handlePointerDown(e, r, c));
@@ -421,14 +446,19 @@ function handlePointerDown(e, r, c) {
       let targetR = originR;
       let targetC = originC;
 
-      if (Math.abs(dx) > Math.abs(dy)) {
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+      if (absX > 14 && absY > 14 && absX / absY > 0.45 && absY / absX > 0.45) {
+        targetR += dy > 0 ? 1 : -1;
+        targetC += dx > 0 ? 1 : -1;
+      } else if (absX > absY) {
         targetC += dx > 0 ? 1 : -1;
       } else {
         targetR += dy > 0 ? 1 : -1;
       }
 
       cleanup();
-      if (isValidCell(targetR, targetC)) {
+      if (isSwappableCell(originR, originC) && isSwappableCell(targetR, targetC)) {
         selectedTile = null;
         attemptSwap(originR, originC, targetR, targetC);
       }
@@ -463,22 +493,44 @@ function handleTileClick(r, c) {
   }
   if (selectedTile.r === r && selectedTile.c === c) {
     selectedTile = null;
+    if (board[r][c]?.special) {
+      activateSingleSpecial(r, c);
+      return;
+    }
     renderBoard();
     return;
   }
-  const isAdjacent = Math.abs(selectedTile.r - r) + Math.abs(selectedTile.c - c) === 1;
-  if (isAdjacent) {
+  const dr = Math.abs(selectedTile.r - r);
+  const dc = Math.abs(selectedTile.c - c);
+  const isAdjacentOrDiagonal = (dr <= 1 && dc <= 1) && !(dr === 0 && dc === 0);
+  if (isAdjacentOrDiagonal && isSwappableCell(selectedTile.r, selectedTile.c) && isSwappableCell(r, c)) {
     const prev = selectedTile;
     selectedTile = null;
     attemptSwap(prev.r, prev.c, r, c);
-  } else {
+  } else if (isSwappableCell(r, c)) {
     selectedTile = { r, c };
     renderBoard();
   }
 }
 
+async function activateSingleSpecial(r, c) {
+  if (isAnimating || moves <= 0 || !board[r][c]?.special) return;
+  isAnimating = true;
+  clearHint();
+  moves--;
+
+  const coordSet = new Set([`${r},${c}`]);
+  await destroySetWithChainReaction(coordSet, 1);
+  await applyGravityAndCascade(2);
+  finishTurn();
+}
+
 function isValidCell(r, c) {
   return r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE && board[r][c].type !== -1;
+}
+
+function isSwappableCell(r, c) {
+  return isValidCell(r, c) && board[r][c].type >= 0;
 }
 
 let lastSwapCoords = null;
@@ -719,6 +771,44 @@ function analyzeMatches() {
     }
   }
 
+  // Cek Diagonal Miring Kiri (\ : baris+1, kolom+1)
+  for (let r = 0; r < BOARD_SIZE - 2; r++) {
+    for (let c = 0; c < BOARD_SIZE - 2; c++) {
+      const t = board[r][c].type;
+      if (t < 0 || board[r][c].special === "bomb") continue;
+      if (r > 0 && c > 0 && board[r-1][c-1].type === t && board[r-1][c-1].special !== "bomb") continue;
+
+      if (board[r+1][c+1].type === t && board[r+1][c+1].special !== "bomb" &&
+          board[r+2][c+2].type === t && board[r+2][c+2].special !== "bomb") {
+        let k = 0;
+        while (r + k < BOARD_SIZE && c + k < BOARD_SIZE &&
+               board[r+k][c+k].type === t && board[r+k][c+k].special !== "bomb") {
+          matchedSet.add(`${r+k},${c+k}`);
+          k++;
+        }
+      }
+    }
+  }
+
+  // Cek Diagonal Miring Kanan (/ : baris+1, kolom-1)
+  for (let r = 0; r < BOARD_SIZE - 2; r++) {
+    for (let c = 2; c < BOARD_SIZE; c++) {
+      const t = board[r][c].type;
+      if (t < 0 || board[r][c].special === "bomb") continue;
+      if (r > 0 && c < BOARD_SIZE - 1 && board[r-1][c+1].type === t && board[r-1][c+1].special !== "bomb") continue;
+
+      if (board[r+1][c-1].type === t && board[r+1][c-1].special !== "bomb" &&
+          board[r+2][c-2].type === t && board[r+2][c-2].special !== "bomb") {
+        let k = 0;
+        while (r + k < BOARD_SIZE && c - k >= 0 &&
+               board[r+k][c-k].type === t && board[r+k][c-k].special !== "bomb") {
+          matchedSet.add(`${r+k},${c-k}`);
+          k++;
+        }
+      }
+    }
+  }
+
   // Tentukan Permen Spesial yang terbentuk
   let specialSpawns = [];
   let usedInSpecial = new Set();
@@ -887,6 +977,17 @@ async function destroySetWithChainReaction(coordSet, combo) {
     }
   }
 
+  const initialTargets = Array.from(processed);
+  initialTargets.forEach(key => {
+    const [r, c] = key.split(",").map(Number);
+    const neighbors = [[r-1, c], [r+1, c], [r, c-1], [r, c+1]];
+    neighbors.forEach(([nr, nc]) => {
+      if (isValidCell(nr, nc) && (board[nr][nc].type === -2 || board[nr][nc].type === -3)) {
+        processed.add(`${nr},${nc}`);
+      }
+    });
+  });
+
   playPopSound(combo);
   let idx = 0;
   processed.forEach(key => {
@@ -894,18 +995,20 @@ async function destroySetWithChainReaction(coordSet, combo) {
     const cell = board[r][c];
     if (!cell || cell.type === -1 || cell.type === null) return;
 
-    const color = cell.ice ? "#7dd3fc" : PARTICLE_COLORS[cell.type] || "#ffffff";
+    const isIceBlock = cell.type === -2 || cell.ice;
+    const isJellyBlock = cell.type === -3 || cell.jelly;
+    const color = isIceBlock ? "#7dd3fc" : isJellyBlock ? "#fde047" : PARTICLE_COLORS[cell.type] || "#ffffff";
     const pts = 35 * combo;
 
     if (levelConfig.type === "collect" && cell.type === levelConfig.targetCandy) {
       collectedCount++;
     }
-    if (cell.ice) {
+    if (isIceBlock) {
       cell.ice = false;
       iceRemaining = Math.max(0, iceRemaining - 1);
       score += 50;
     }
-    if (cell.jelly) {
+    if (isJellyBlock) {
       cell.jelly = false;
       jellyRemaining = Math.max(0, jellyRemaining - 1);
       score += 40;
@@ -948,12 +1051,17 @@ async function processMatchesCascade(matchData, combo) {
 }
 
 async function applyGravityAndCascade(nextCombo) {
-  // Gravitasi jatuh ke bawah beserta properti spesialnya
+  // Gravitasi jatuh ke bawah beserta properti spesial, es & madu
   for (let c = 0; c < BOARD_SIZE; c++) {
     let validCells = [];
     for (let r = BOARD_SIZE - 1; r >= 0; r--) {
       if (board[r][c].type !== -1 && board[r][c].type !== null) {
-        validCells.push({ type: board[r][c].type, special: board[r][c].special || null });
+        validCells.push({
+          type: board[r][c].type,
+          special: board[r][c].special || null,
+          ice: board[r][c].type === -2,
+          jelly: board[r][c].type === -3
+        });
       }
     }
     let idx = 0;
@@ -962,11 +1070,15 @@ async function applyGravityAndCascade(nextCombo) {
       if (idx < validCells.length) {
         board[r][c].type = validCells[idx].type;
         board[r][c].special = validCells[idx].special;
+        board[r][c].ice = validCells[idx].ice;
+        board[r][c].jelly = validCells[idx].jelly;
         board[r][c].isNew = true;
         idx++;
       } else {
         board[r][c].type = Math.floor(Math.random() * levelConfig.candyTypes);
-        board[r][c].special = null;
+        board[r][c].special = rollNaturalSpecial(0.05);
+        board[r][c].ice = false;
+        board[r][c].jelly = false;
         board[r][c].isNew = true;
       }
     }
@@ -999,50 +1111,69 @@ async function applyGravityAndCascade(nextCombo) {
 }
 
 // ==========================================
-// SMART HINT SYSTEM (PENUNJUK LANGKAH)
+// SMART HINT SYSTEM (PENUNJUK LANGKAH MENANG)
 // ==========================================
 function findValidMove() {
   let bestMove = null;
-  let maxScore = 0;
+  let maxScore = -1;
 
-  const dirs = [[0, 1], [1, 0]];
+  const dirs = [[0, 1], [1, 0], [1, 1], [1, -1]];
+
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
-      if (board[r][c].type === -1) continue;
+      if (!isSwappableCell(r, c)) continue;
+
       for (const [dr, dc] of dirs) {
         const nr = r + dr, nc = c + dc;
-        if (!isValidCell(nr, nc)) continue;
+        if (!isSwappableCell(nr, nc)) continue;
 
-        // Jika salah satunya Color Bomb atau keduanya Spesial, itu selalu langkah valid & super kuat!
-        if (board[r][c].special === "bomb" || board[nr][nc].special === "bomb" || (board[r][c].special && board[nr][nc].special)) {
-          return [{ r, c }, { r: nr, c: nc }];
-        }
-      }
-    }
-  }
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    for (let c = 0; c < BOARD_SIZE; c++) {
-      if (board[r][c].type === -1) continue;
-      for (const [dr, dc] of dirs) {
-        const nr = r + dr, nc = c + dc;
-        if (!isValidCell(nr, nc)) continue;
+        const spA = board[r][c].special;
+        const spB = board[nr][nc].special;
+        let movePriority = 0;
 
-        swapData(r, c, nr, nc);
-        const matches = findAllMatches();
-        swapData(r, c, nr, nc);
-
-        if (matches.length > 0) {
-          let movePriority = matches.length;
-          matches.forEach(m => {
-            if (levelConfig.type === "ice" && board[m.r][m.c].ice) movePriority += 5;
-            if (levelConfig.type === "jelly" && board[m.r][m.c].jelly) movePriority += 5;
-            if (levelConfig.type === "collect" && board[m.r][m.c].type === levelConfig.targetCandy) movePriority += 4;
-          });
-
-          if (movePriority > maxScore) {
-            maxScore = movePriority;
-            bestMove = [{ r, c }, { r: nr, c: nc }];
+        if (spA === "bomb" && spB === "bomb") {
+          movePriority += 200;
+        } else if (spA && spB) {
+          movePriority += 120;
+        } else if (spA === "bomb" || spB === "bomb") {
+          const targetType = spA === "bomb" ? board[nr][nc].type : board[r][c].type;
+          let countTarget = 0;
+          for (let rr = 0; rr < BOARD_SIZE; rr++) {
+            for (let cc = 0; cc < BOARD_SIZE; cc++) {
+              if (board[rr][cc].type === targetType) countTarget++;
+            }
           }
+          movePriority += 75 + countTarget * 4;
+        }
+
+        swapData(r, c, nr, nc);
+        const analysis = analyzeMatches();
+        swapData(r, c, nr, nc);
+
+        if (analysis.cells.length > 0) {
+          movePriority += analysis.cells.length * 5;
+          movePriority += analysis.specialSpawns.length * 35;
+
+          analysis.cells.forEach(m => {
+            const cell = board[m.r][m.c];
+            if (cell.special) movePriority += 40;
+            if (levelConfig.type === "collect" && cell.type === levelConfig.targetCandy) {
+              movePriority += 30;
+            }
+
+            const adj = [[m.r-1, m.c], [m.r+1, m.c], [m.r, m.c-1], [m.r, m.c+1]];
+            adj.forEach(([ar, ac]) => {
+              if (isValidCell(ar, ac)) {
+                if (levelConfig.type === "ice" && board[ar][ac].type === -2) movePriority += 45;
+                if (levelConfig.type === "jelly" && board[ar][ac].type === -3) movePriority += 45;
+              }
+            });
+          });
+        }
+
+        if (movePriority > 0 && movePriority > maxScore) {
+          maxScore = movePriority;
+          bestMove = [{ r, c }, { r: nr, c: nc }];
         }
       }
     }
