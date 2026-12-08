@@ -349,6 +349,58 @@ function startLevel(lvl) {
   scheduleHint();
 }
 
+function triggerBoardShake() {
+  const boardEl = document.getElementById("board");
+  if (!boardEl) return;
+  boardEl.classList.remove("board-shake");
+  void boardEl.offsetWidth;
+  boardEl.classList.add("board-shake");
+}
+
+// Animasi tukar posisi fisik 2 kotak sebelum data papan ditukar
+async function animateSwapTiles(r1, c1, r2, c2) {
+  const boardEl = document.getElementById("board");
+  const idx1 = r1 * BOARD_SIZE + c1;
+  const idx2 = r2 * BOARD_SIZE + c2;
+  const el1 = boardEl.children[idx1];
+  const el2 = boardEl.children[idx2];
+
+  if (!el1 || !el2) return;
+
+  const rect1 = el1.getBoundingClientRect();
+  const rect2 = el2.getBoundingClientRect();
+  const dx = rect2.left - rect1.left;
+  const dy = rect2.top - rect1.top;
+
+  el1.style.zIndex = "30";
+  el2.style.zIndex = "25";
+  el1.style.transition = "transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)";
+  el2.style.transition = "transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1)";
+  el1.style.transform = `translate(${dx}px, ${dy}px) scale(1.08)`;
+  el2.style.transform = `translate(${-dx}px, ${-dy}px) scale(0.95)`;
+
+  await sleep(205);
+
+  el1.style.transition = "";
+  el2.style.transition = "";
+  el1.style.transform = "";
+  el2.style.transform = "";
+  el1.style.zIndex = "";
+  el2.style.zIndex = "";
+}
+
+function applyFallAnimation(el, cell, c) {
+  if (!cell.fallRows || cell.fallRows <= 0) return;
+  const distPct = cell.fallRows * 108;
+  const dur = Math.min(0.48, 0.24 + cell.fallRows * 0.045);
+  const delay = c * 18; // Efek gelombang halus antar kolom
+  el.style.setProperty("--fall-offset", `-${distPct}%`);
+  el.style.setProperty("--fall-dur", `${dur}s`);
+  el.style.setProperty("--fall-delay", `${delay}ms`);
+  el.classList.add("tile-fall");
+  cell.fallRows = 0;
+}
+
 function renderBoard() {
   const boardEl = document.getElementById("board");
   boardEl.innerHTML = "";
@@ -358,17 +410,20 @@ function renderBoard() {
       const cell = board[r][c];
       const tileEl = document.createElement("div");
 
-      // Jika lubang (hole) atau sedang kosong (null) saat animasi hancur
+      // Jika lubang (hole) atau sedang kosong (null)
       if (!cell || cell.type === -1 || cell.type === null) {
         tileEl.className = "w-full h-full rounded-xl opacity-0 pointer-events-none";
         boardEl.appendChild(tileEl);
         continue;
       }
 
+      const destroyClass = cell.destroying ? "tile-destroying" : "";
+
       // Render Blok Es Murni (-2) tanpa buah di dalamnya
       if (cell.type === -2 || cell.ice) {
-        tileEl.className = `tile relative w-full h-full rounded-xl ice-layer flex items-center justify-center text-3xl sm:text-4xl select-none ${cell.isNew ? "tile-drop" : ""}`;
+        tileEl.className = `tile relative w-full h-full rounded-xl ice-layer flex items-center justify-center text-3xl sm:text-4xl select-none ${destroyClass}`;
         tileEl.textContent = "❄️";
+        applyFallAnimation(tileEl, cell, c);
         cell.isNew = false;
         boardEl.appendChild(tileEl);
         continue;
@@ -376,8 +431,9 @@ function renderBoard() {
 
       // Render Blok Madu Murni (-3) tanpa buah di dalamnya
       if (cell.type === -3 || cell.jelly) {
-        tileEl.className = `tile relative w-full h-full rounded-xl jelly-layer flex items-center justify-center text-3xl sm:text-4xl select-none ${cell.isNew ? "tile-drop" : ""}`;
+        tileEl.className = `tile relative w-full h-full rounded-xl jelly-layer flex items-center justify-center text-3xl sm:text-4xl select-none ${destroyClass}`;
         tileEl.textContent = "🍯";
+        applyFallAnimation(tileEl, cell, c);
         cell.isNew = false;
         boardEl.appendChild(tileEl);
         continue;
@@ -400,9 +456,13 @@ function renderBoard() {
       else if (cell.special === "fish") specialClass = "special-fish";
       else if (cell.special === "bomb") specialClass = "special-bomb";
 
-      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${displayBg} border flex items-center justify-center text-3xl sm:text-4xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${specialClass}`;
+      const spawnClass = cell.spawnSpecial ? "tile-spawn-special" : "";
+      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${displayBg} border flex items-center justify-center text-3xl sm:text-4xl cursor-pointer select-none ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${specialClass} ${spawnClass} ${destroyClass}`;
       tileEl.textContent = displayIcon;
+
+      applyFallAnimation(tileEl, cell, c);
       cell.isNew = false;
+      cell.spawnSpecial = false;
 
       if (spInfo && cell.special !== "bomb") {
         const colorDot = document.createElement("span");
@@ -549,9 +609,10 @@ async function attemptSwap(r1, c1, r2, c2) {
   clearHint();
   lastSwapCoords = [{ r: r1, c: c1 }, { r: r2, c: c2 }];
 
+  // Animasi fisik meluncur saling bertukar
+  await animateSwapTiles(r1, c1, r2, c2);
   swapData(r1, c1, r2, c2);
   renderBoard();
-  await sleep(200);
 
   const cellA = board[r1][c1];
   const cellB = board[r2][c2];
@@ -568,6 +629,7 @@ async function attemptSwap(r1, c1, r2, c2) {
   // 2. Cek Match Biasa / Pembentukan Permen Spesial
   const matchData = analyzeMatches();
   if (matchData.cells.length === 0) {
+    await animateSwapTiles(r1, c1, r2, c2);
     swapData(r1, c1, r2, c2);
     renderBoard();
     isAnimating = false;
@@ -988,6 +1050,10 @@ async function destroySetWithChainReaction(coordSet, combo) {
     });
   });
 
+  if (processed.size >= 5 || combo >= 2) {
+    triggerBoardShake();
+  }
+
   playPopSound(combo);
   let idx = 0;
   processed.forEach(key => {
@@ -1015,20 +1081,33 @@ async function destroySetWithChainReaction(coordSet, combo) {
     }
 
     spawnParticles(r, c, color, idx === 0 ? `+${pts * processed.size}` : null);
-    if (cell.special === "wrapped") {
-      cell.special = "wrapped_armed";
-    } else {
-      cell.type = null;
-      cell.special = null;
+    if (cell.special !== "wrapped") {
+      cell.destroying = true;
     }
 
     score += pts;
     idx++;
   });
 
+  // Render fase animasi mengecil/meledak dulu sebelum kotak dikosongkan
   updateMissionUI();
   renderBoard();
-  await sleep(230);
+  await sleep(250);
+
+  // Kosongkan kotak yang sudah selesai beranimasi hancur
+  processed.forEach(key => {
+    const [r, c] = key.split(",").map(Number);
+    const cell = board[r][c];
+    if (!cell) return;
+    cell.destroying = false;
+    if (cell.special === "wrapped") {
+      cell.special = "wrapped_armed";
+      cell.spawnSpecial = true;
+    } else {
+      cell.type = null;
+      cell.special = null;
+    }
+  });
 }
 
 async function processMatchesCascade(matchData, combo) {
@@ -1038,11 +1117,12 @@ async function processMatchesCascade(matchData, combo) {
   const coordSet = new Set(matchData.cells.map(m => `${m.r},${m.c}`));
   await destroySetWithChainReaction(coordSet, combo);
 
-  // Munculkan Permen Spesial hasil Match-4 / L / T / Match-5
+  // Munculkan Permen Spesial hasil Match-4 / L / T / Match-5 dengan efek pop
   matchData.specialSpawns.forEach(sp => {
     if (board[sp.r]?.[sp.c] && board[sp.r][sp.c].type !== -1) {
       board[sp.r][sp.c].type = sp.type;
       board[sp.r][sp.c].special = sp.special;
+      board[sp.r][sp.c].spawnSpecial = true;
       board[sp.r][sp.c].isNew = true;
     }
   });
@@ -1051,41 +1131,56 @@ async function processMatchesCascade(matchData, combo) {
 }
 
 async function applyGravityAndCascade(nextCombo) {
-  // Gravitasi jatuh ke bawah beserta properti spesial, es & madu
+  let maxDropDistance = 0;
+
+  // Gravitasi jatuh ke bawah beserta perhitungan jarak jatuh tiap kotak
   for (let c = 0; c < BOARD_SIZE; c++) {
     let validCells = [];
     for (let r = BOARD_SIZE - 1; r >= 0; r--) {
       if (board[r][c].type !== -1 && board[r][c].type !== null) {
         validCells.push({
+          fromRow: r,
           type: board[r][c].type,
           special: board[r][c].special || null,
+          spawnSpecial: board[r][c].spawnSpecial || false,
           ice: board[r][c].type === -2,
           jelly: board[r][c].type === -3
         });
       }
     }
     let idx = 0;
+    let spawnCount = 0;
     for (let r = BOARD_SIZE - 1; r >= 0; r--) {
       if (board[r][c].type === -1) continue;
       if (idx < validCells.length) {
+        const dropDist = r - validCells[idx].fromRow;
+        if (dropDist > maxDropDistance) maxDropDistance = dropDist;
         board[r][c].type = validCells[idx].type;
         board[r][c].special = validCells[idx].special;
+        board[r][c].spawnSpecial = validCells[idx].spawnSpecial;
         board[r][c].ice = validCells[idx].ice;
         board[r][c].jelly = validCells[idx].jelly;
-        board[r][c].isNew = true;
+        board[r][c].fallRows = dropDist;
+        board[r][c].isNew = dropDist > 0;
         idx++;
       } else {
+        spawnCount++;
+        const dropDist = r + spawnCount + 1;
+        if (dropDist > maxDropDistance) maxDropDistance = dropDist;
         board[r][c].type = Math.floor(Math.random() * levelConfig.candyTypes);
         board[r][c].special = rollNaturalSpecial(0.05);
+        board[r][c].spawnSpecial = false;
         board[r][c].ice = false;
         board[r][c].jelly = false;
+        board[r][c].fallRows = dropDist;
         board[r][c].isNew = true;
       }
     }
   }
 
   renderBoard();
-  await sleep(230);
+  const waitMs = Math.min(480, 260 + maxDropDistance * 32);
+  await sleep(waitMs);
 
   const nextMatchData = analyzeMatches();
   if (nextMatchData.cells.length > 0) {
