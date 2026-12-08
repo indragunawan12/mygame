@@ -1925,28 +1925,6 @@ function resizeBoardToFit() {
 window.addEventListener("resize", resizeBoardToFit);
 window.addEventListener("orientationchange", () => setTimeout(resizeBoardToFit, 120));
 
-function resizeBoardToFit() {
-  const wrapper = document.getElementById("boardWrapper");
-  const boardEl = document.getElementById("board");
-  if (!wrapper || !boardEl) return;
-
-  const rect = wrapper.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) return;
-
-  const availW = rect.width - 12;
-  const availH = rect.height - 12;
-  const finalSize = Math.floor(Math.max(250, Math.min(availW, availH, 500)));
-
-  boardEl.style.setProperty("--board-size", `${finalSize}px`);
-
-  const singleTile = (finalSize - 28) / BOARD_SIZE;
-  const fontPx = Math.floor(singleTile * 0.66);
-  boardEl.style.setProperty("--tile-font", `${fontPx}px`);
-}
-
-window.addEventListener("resize", resizeBoardToFit);
-window.addEventListener("orientationchange", () => setTimeout(resizeBoardToFit, 120));
-
 function showGameScreen() {
   document.getElementById("homeScreen").classList.add("hidden");
   const gameScreen = document.getElementById("gameScreen");
