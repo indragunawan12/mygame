@@ -367,7 +367,7 @@ function renderBoard() {
 
       // Render Blok Es Murni (-2) tanpa buah di dalamnya
       if (cell.type === -2 || cell.ice) {
-        tileEl.className = `tile relative w-full h-full rounded-xl ice-layer flex items-center justify-center text-2xl sm:text-3xl select-none ${cell.isNew ? "tile-drop" : ""}`;
+        tileEl.className = `tile relative w-full h-full rounded-xl ice-layer flex items-center justify-center text-3xl sm:text-4xl select-none ${cell.isNew ? "tile-drop" : ""}`;
         tileEl.textContent = "❄️";
         cell.isNew = false;
         boardEl.appendChild(tileEl);
@@ -376,7 +376,7 @@ function renderBoard() {
 
       // Render Blok Madu Murni (-3) tanpa buah di dalamnya
       if (cell.type === -3 || cell.jelly) {
-        tileEl.className = `tile relative w-full h-full rounded-xl jelly-layer flex items-center justify-center text-2xl sm:text-3xl select-none ${cell.isNew ? "tile-drop" : ""}`;
+        tileEl.className = `tile relative w-full h-full rounded-xl jelly-layer flex items-center justify-center text-3xl sm:text-4xl select-none ${cell.isNew ? "tile-drop" : ""}`;
         tileEl.textContent = "🍯";
         cell.isNew = false;
         boardEl.appendChild(tileEl);
@@ -400,7 +400,7 @@ function renderBoard() {
       else if (cell.special === "fish") specialClass = "special-fish";
       else if (cell.special === "bomb") specialClass = "special-bomb";
 
-      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${displayBg} border flex items-center justify-center text-2xl sm:text-3xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${specialClass}`;
+      tileEl.className = `tile relative w-full h-full rounded-xl bg-gradient-to-br ${displayBg} border flex items-center justify-center text-3xl sm:text-4xl cursor-pointer select-none ${cell.isNew ? "tile-drop" : ""} ${isSelected ? "tile-selected" : ""} ${isHint ? "tile-hint" : ""} ${specialClass}`;
       tileEl.textContent = displayIcon;
       cell.isNew = false;
 
