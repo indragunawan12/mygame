@@ -492,8 +492,8 @@ async function startLevel(lvl) {
     isAnimating = true;
     await sleep(420);
     await processMatchesCascade(initialMatches, 1);
-    finishTurn();
-    return;
+  await finishTurn();
+  return;
   }
 
   if (!findValidMove()) {
@@ -732,8 +732,8 @@ async function activateSingleSpecial(r, c) {
 
   const coordSet = new Set([`${r},${c}`]);
   await destroySetWithChainReaction(coordSet, 1);
-  await applyGravityAndCascade(2);
-  finishTurn();
+await applyGravityAndCascade(2);
+await finishTurn();
 }
 
 function isValidCell(r, c) {
@@ -771,11 +771,11 @@ async function attemptSwap(r1, c1, r2, c2) {
   // 1. Cek Kombinasi Permen Spesial atau Color Bomb
   const comboHandled = await handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB);
   if (comboHandled) {
-    moves--;
-    await applyGravityAndCascade(2);
-    finishTurn();
-    return;
-  }
+  moves--;
+  await applyGravityAndCascade(2);
+  await finishTurn();
+  return;
+}
 
   // 2. Cek Match Biasa / Pembentukan Permen Spesial
   const matchData = analyzeMatches();
@@ -789,8 +789,8 @@ async function attemptSwap(r1, c1, r2, c2) {
   }
 
   moves--;
-  await processMatchesCascade(matchData, 1);
-  finishTurn();
+await processMatchesCascade(matchData, 1);
+await finishTurn();
 }
 
 async function finishTurn() {
@@ -1350,14 +1350,6 @@ async function applyGravityAndCascade(nextCombo) {
   if (nextMatchData.cells.length > 0) {
     await processMatchesCascade(nextMatchData, nextCombo);
     return;
-  }
-    }
-  }
-
-  if (secondBlastSet.size > 0) {
-    await sleep(180);
-    await destroySetWithChainReaction(secondBlastSet, nextCombo);
-    await applyGravityAndCascade(nextCombo + 1);
   }
 }
 
