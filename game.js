@@ -81,9 +81,9 @@ function rollNaturalSpecial(chance = 0.045) {
 }
 
 const MAX_LIVES = 5;
-const LIFE_REGEN_MS = 15 * 60 * 1000;
-const EXTRA_MOVES_COST = 120;
-const REFILL_LIVES_COST = 100;
+const LIFE_REGEN_MS = 5 * 60 * 1000;
+const EXTRA_MOVES_COST = 60;
+const REFILL_LIVES_COST = 50;
 const STAR_CHEST_GOAL = 10;
 
 const BOOSTER_DEFS = {
@@ -92,7 +92,7 @@ const BOOSTER_DEFS = {
     name: "Palu",
     fullName: "Palu Penghancur",
     desc: "Hancurkan 1 permata atau pukul keras rintangan apa saja.",
-    price: 80,
+    price: 40,
     color: "#f59e0b",
     svg: `<svg viewBox="0 0 48 48" class="w-7 h-7"><g transform="rotate(-32 24 24)"><rect x="21" y="18" width="6" height="23" rx="3" fill="#b45309" stroke="#fde68a" stroke-width="1.6"/><rect x="11" y="9" width="26" height="12" rx="4" fill="url(#g-yellow)" stroke="#ffffff" stroke-width="1.8"/><rect x="14" y="11" width="20" height="3.5" rx="1.5" fill="#ffffff" fill-opacity="0.55"/></g><circle cx="36" cy="11" r="2.5" fill="#fef08a"/></svg>`
   },
@@ -101,7 +101,7 @@ const BOOSTER_DEFS = {
     name: "Tukar",
     fullName: "Sarung Tangan Tukar",
     desc: "Tukar bebas 2 permata bersebelahan tanpa harus langsung cocok.",
-    price: 100,
+    price: 50,
     color: "#38bdf8",
     svg: `<svg viewBox="0 0 48 48" class="w-7 h-7"><circle cx="24" cy="24" r="18" fill="url(#g-blue)" fill-opacity="0.22" stroke="#7dd3fc" stroke-width="1.8"/><path d="M14 19 H32 M27 14 L33 19 L27 24" fill="none" stroke="#fef08a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 29 H16 M21 24 L15 29 L21 34" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`
   },
@@ -110,7 +110,7 @@ const BOOSTER_DEFS = {
     name: "Acak",
     fullName: "Acak Papan",
     desc: "Acak ulang seluruh posisi permata di papan tanpa batas langkah.",
-    price: 60,
+    price: 30,
     color: "#34d399",
     svg: `<svg viewBox="0 0 48 48" class="w-7 h-7"><circle cx="24" cy="24" r="18" fill="url(#g-green)" fill-opacity="0.22" stroke="#86efac" stroke-width="1.8"/><path d="M13 18 C18 18 22 29 29 29 H34 M30 25 L35 29 L30 33" fill="none" stroke="#86efac" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 29 C18 29 22 18 29 18 H34 M30 14 L35 18 L30 22" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
   },
@@ -119,7 +119,7 @@ const BOOSTER_DEFS = {
     name: "Pelangi",
     fullName: "Bom Pelangi",
     desc: "Pilih 1 permata untuk meledakkan semua warna yang sama.",
-    price: 120,
+    price: 60,
     color: "#e879f9",
     svg: `<svg viewBox="0 0 48 48" class="w-7 h-7"><circle cx="24" cy="24" r="17" fill="url(#g-bomb)" stroke="#ffffff" stroke-width="2"/><circle cx="24" cy="12" r="2.8" fill="#fb7185"/><circle cx="34" cy="18" r="2.8" fill="#facc15"/><circle cx="34" cy="30" r="2.8" fill="#4ade80"/><circle cx="24" cy="36" r="2.8" fill="#38bdf8"/><circle cx="14" cy="30" r="2.8" fill="#c084fc"/><circle cx="14" cy="18" r="2.8" fill="#fb923c"/><circle cx="24" cy="24" r="4.5" fill="#ffffff"/></svg>`
   }
@@ -186,6 +186,7 @@ let cachedBoardSize = 360;
 let activeBooster = null;
 let boosterSwapFirst = null;
 let lifeLossCharged = false;
+let clutchAssistUsed = false;
 
 function allocUid() {
   return nextTileUid++;
@@ -975,6 +976,7 @@ function resumeOrStartLevel() {
         activeBooster = null;
         boosterSwapFirst = null;
         lifeLossCharged = false;
+        clutchAssistUsed = false;
 
         document.getElementById("resultModal").classList.add("hidden");
         document.getElementById("resultModal").classList.remove("flex");
@@ -1077,29 +1079,26 @@ function countTotalObstaclesRemaining() {
 }
 
 function calculateDynamicMoves(lvl, cfg) {
-  const baseMoves = cfg.moves || 22;
-  const difficultyPenalty = Math.floor((lvl - 1) / 5);
-  const varietyPenalty = Math.max(0, (cfg.candyTypes - 4) * 2);
-  let missionBonus = 0;
+  const baseMoves = cfg.moves || 24;
+  let missionBonus = 4;
 
   if (cfg.type === "ice" || cfg.type === "jelly" || cfg.type === "mixed") {
     const obsCount = (cfg.iceCount || 0) + (cfg.jellyCount || 0) + (cfg.boxCount || 0) + (cfg.stoneCount || 0);
-    const hardBonus = lvl >= 7 ? Math.ceil(obsCount * 0.35) : 0;
-    missionBonus = Math.ceil(obsCount * 0.5) + hardBonus;
+    missionBonus += Math.ceil(obsCount * 0.45);
   } else if (cfg.type === "collect") {
-    missionBonus = Math.ceil((cfg.targetCandyCount || 12) * 0.3);
+    missionBonus += Math.ceil((cfg.targetCandyCount || 12) * 0.25);
   }
 
-  const computed = baseMoves - difficultyPenalty - varietyPenalty + missionBonus;
-  return Math.max(14, Math.min(38, computed));
+  const computed = baseMoves + missionBonus;
+  return Math.max(22, Math.min(45, computed));
 }
 
 function getStarThresholds(lvl, cfg) {
-  const base = cfg?.targetScore || (1200 + (lvl - 1) * 400);
+  const base = cfg?.targetScore || (800 + (lvl - 1) * 260);
   return [
-    Math.round(base * 0.8),
-    Math.round(base * 1.4),
-    Math.round(base * 2.1)
+    Math.round(base * 0.55),
+    Math.round(base * 0.95),
+    Math.round(base * 1.35)
   ];
 }
 
@@ -1147,6 +1146,7 @@ async function startLevel(lvl) {
   activeBooster = null;
   boosterSwapFirst = null;
   lifeLossCharged = false;
+  clutchAssistUsed = false;
 
   document.getElementById("resultModal").classList.add("hidden");
   document.getElementById("resultModal").classList.remove("flex");
@@ -1163,7 +1163,7 @@ async function startLevel(lvl) {
         continue;
       }
       const chosenType = pickSafeInitialCandy(r, c, levelConfig.candyTypes);
-      const naturalSp = rollNaturalSpecial(0.032);
+      const naturalSp = rollNaturalSpecial(0.08);
       board[r][c] = {
         uid: allocUid(),
         type: chosenType,
@@ -1205,22 +1205,22 @@ async function startLevel(lvl) {
     }
   };
 
-  let iceToSpawn = (levelConfig.type === "ice" || levelConfig.type === "mixed") ? (levelConfig.iceCount || 6) : (levelConfig.iceCount || 0);
+  let iceToSpawn = (levelConfig.type === "ice" || levelConfig.type === "mixed") ? (levelConfig.iceCount || 5) : (levelConfig.iceCount || 0);
   let jellyToSpawn = (levelConfig.type === "jelly" || levelConfig.type === "mixed") ? (levelConfig.jellyCount || 6) : (levelConfig.jellyCount || 0);
-  let boxToSpawn = levelConfig.boxCount || (lvl >= 5 && lvl % 3 === 2 ? Math.min(4, 2 + Math.floor(lvl / 8)) : 0);
-  let stoneToSpawn = levelConfig.stoneCount || (lvl >= 12 && lvl % 4 === 0 ? Math.min(3, 1 + Math.floor((lvl - 10) / 6)) : 0);
+  let boxToSpawn = levelConfig.boxCount || (lvl >= 6 && lvl % 4 === 2 ? 2 : 0);
+  let stoneToSpawn = levelConfig.stoneCount || (lvl >= 15 && lvl % 5 === 0 ? 1 : 0);
 
   if (lvl >= 10 && lvl % 5 === 0) {
-    levelConfig = { ...levelConfig, type: "mixed", name: `Tantangan Campuran Lv.${lvl}` };
-    iceToSpawn = Math.max(iceToSpawn, 4);
-    jellyToSpawn = Math.max(jellyToSpawn, 4);
-    boxToSpawn = Math.max(boxToSpawn, 3);
-    stoneToSpawn = Math.max(stoneToSpawn, 2);
+    levelConfig = { ...levelConfig, type: "mixed", name: `Tantangan Santai Lv.${lvl}` };
+    iceToSpawn = Math.max(iceToSpawn, 3);
+    jellyToSpawn = Math.max(jellyToSpawn, 3);
+    boxToSpawn = Math.max(boxToSpawn, 2);
+    stoneToSpawn = Math.max(stoneToSpawn, 1);
   }
 
-  // Pastikan minimal 48% papan (min 24 petak) tetap berupa permata yang bisa digeser
+  // Pastikan minimal 62% papan (min 32 petak) selalu permata aktif yang mudah dicocokkan
   const playableSlots = candidates.length;
-  const minOpenCandies = Math.max(24, Math.ceil(playableSlots * 0.48));
+  const minOpenCandies = Math.max(32, Math.ceil(playableSlots * 0.62));
   const maxTotalObstacles = Math.max(4, playableSlots - minOpenCandies);
   const totalObsRequested = iceToSpawn + jellyToSpawn + boxToSpawn + stoneToSpawn;
 
@@ -1245,25 +1245,15 @@ async function startLevel(lvl) {
     }
   }
 
-  placeObstacles(-2, iceToSpawn, () => {
-    if (lvl >= 14) return Math.random() < 0.75 ? 2 : 1;
-    if (lvl >= 7) return Math.random() < 0.45 ? 2 : 1;
-    return 1;
-  });
+  placeObstacles(-2, iceToSpawn, () => (lvl >= 12 && Math.random() < 0.25 ? 2 : 1));
+  placeObstacles(-3, jellyToSpawn, () => (lvl >= 14 && Math.random() < 0.25 ? 2 : 1));
+  placeObstacles(-4, boxToSpawn, () => (lvl >= 10 && Math.random() < 0.35 ? 2 : 1));
+  placeObstacles(-5, stoneToSpawn, () => 2);
 
-  placeObstacles(-3, jellyToSpawn, () => {
-    if (lvl >= 16) return Math.random() < 0.75 ? 2 : 1;
-    if (lvl >= 10) return Math.random() < 0.45 ? 2 : 1;
-    return 1;
-  });
-
-  placeObstacles(-4, boxToSpawn, () => 2);
-  placeObstacles(-5, stoneToSpawn, () => 3);
-
-  // Jika rintangan cukup padat, sisipkan item spesial peledak agar papan terasa seru & anti-stuck
-  if (totalObstaclesStart >= 12 && candidates.length >= 2) {
-    const bonusExplosives = totalObstaclesStart >= 18 ? 2 : 1;
-    const starterSpecials = ["wrapped", "fish", "striped_h", "striped_v"];
+  // Sisipkan item spesial starter di papan supaya langsung seru & gampang menang
+  if (candidates.length >= 3) {
+    const bonusExplosives = totalObstaclesStart >= 8 ? 3 : 2;
+    const starterSpecials = ["wrapped", "fish", "striped_h", "striped_v", "bomb"];
     for (let i = 0; i < bonusExplosives && candidates.length > 0; i++) {
       const [sr, sc] = candidates.pop();
       if (board[sr]?.[sc] && board[sr][sc].type >= 0 && !board[sr][sc].special) {
@@ -1918,6 +1908,35 @@ async function finishTurn(runId) {
     }
   }
 
+  // Bantuan Santai: jika langkah tinggal <= 4 dan misi belum selesai, hadirkan item spesial gratis!
+  if (!isLevelObjectiveMet() && moves > 0 && moves <= 4 && !clutchAssistUsed) {
+    const normalCandies = [];
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        if (isSwappableCell(r, c) && !board[r][c].special) {
+          normalCandies.push({ r, c });
+        }
+      }
+    }
+    if (normalCandies.length >= 1) {
+      clutchAssistUsed = true;
+      normalCandies.sort(() => Math.random() - 0.5);
+      const p1 = normalCandies[0];
+      board[p1.r][p1.c].special = "bomb";
+      board[p1.r][p1.c].spawnSpecial = true;
+      if (normalCandies.length >= 2) {
+        const p2 = normalCandies[1];
+        board[p2.r][p2.c].special = "fish";
+        board[p2.r][p2.c].spawnSpecial = true;
+      }
+      playSpecialSpawnSound();
+      showCombo("BANTUAN SANTAI! ✨");
+      syncBoardDOM();
+      await sleep(320);
+      if (runId !== activeRunId) return;
+    }
+  }
+
   isAnimating = false;
   saveBoardSession();
   await checkGameState(runId);
@@ -2496,8 +2515,14 @@ async function applyGravityAndCascade(nextCombo, runId) {
         const dropDist = r - spawnRow;
         if (dropDist > maxDropDistance) maxDropDistance = dropDist;
         board[r][c].uid = allocUid();
-        board[r][c].type = Math.floor(Math.random() * levelConfig.candyTypes);
-        board[r][c].special = rollNaturalSpecial(0.05);
+        const preferCollect =
+          levelConfig.type === "collect" &&
+          typeof levelConfig.targetCandy === "number" &&
+          Math.random() < 0.28;
+        board[r][c].type = preferCollect
+          ? levelConfig.targetCandy
+          : Math.floor(Math.random() * levelConfig.candyTypes);
+        board[r][c].special = rollNaturalSpecial(0.085);
         board[r][c].spawnSpecial = false;
         board[r][c].hp = 0;
         board[r][c].maxHp = 0;
@@ -3126,19 +3151,24 @@ function updateMissionUI(instantScore = false) {
   barEl.style.width = `${pct}%`;
 }
 
+function isLevelObjectiveMet() {
+  const totalObsRem = countTotalObstaclesRemaining();
+  if (levelConfig.type === "score") {
+    return score >= levelConfig.targetScore && totalObsRem === 0;
+  }
+  if (levelConfig.type === "ice" || levelConfig.type === "jelly" || levelConfig.type === "mixed") {
+    return totalObsRem === 0;
+  }
+  if (levelConfig.type === "collect") {
+    return collectedCount >= levelConfig.targetCandyCount && totalObsRem === 0;
+  }
+  return false;
+}
+
 async function checkGameState(runId) {
   if (runId !== activeRunId) return;
 
-  let isWin = false;
-  const totalObsRem = countTotalObstaclesRemaining();
-
-  if (levelConfig.type === "score") {
-    isWin = score >= levelConfig.targetScore && totalObsRem === 0;
-  } else if (levelConfig.type === "ice" || levelConfig.type === "jelly" || levelConfig.type === "mixed") {
-    isWin = totalObsRem === 0;
-  } else if (levelConfig.type === "collect") {
-    isWin = collectedCount >= levelConfig.targetCandyCount && totalObsRem === 0;
-  }
+  const isWin = isLevelObjectiveMet();
 
   if (isWin) {
     isAnimating = true;
@@ -3186,7 +3216,7 @@ async function checkGameState(runId) {
     }
 
     const starsEarned = calculateStars(finalScore, currentLevel, levelConfig);
-    const coinsEarned = 40 + starsEarned * 15 + remainingMoves * 5;
+    const coinsEarned = 60 + starsEarned * 20 + remainingMoves * 5;
     playerState.coins = (playerState.coins || 0) + coinsEarned;
 
     if (!playerState.levelStars[currentLevel] || starsEarned > playerState.levelStars[currentLevel]) {

@@ -10,35 +10,35 @@
 const CUSTOM_LEVELS = {
   1: {
     name: "Pemanasan Manis",
-    moves: 22,
-    candyTypes: 5,
+    moves: 24,
+    candyTypes: 4,
     type: "score",
-    targetScore: 1200,
+    targetScore: 900,
     holes: []
   },
   2: {
     name: "Pecahkan Es!",
-    moves: 24,
-    candyTypes: 5,
+    moves: 26,
+    candyTypes: 4,
     type: "ice",
-    iceCount: 8,
+    iceCount: 6,
     holes: [[0,0], [0,7], [7,0], [7,7]]
   },
   3: {
     name: "Panen Hati Merah",
-    moves: 22,
+    moves: 26,
     candyTypes: 5,
     type: "collect",
     targetCandy: 0, // 0: Hati Merah, 1: Heksagon Kuning, 2: Zamrud Hijau, 3: Safir Biru, 4: Berlian Ungu, 5: Bintang Oranye
-    targetCandyCount: 18,
+    targetCandyCount: 14,
     holes: [[3,3], [3,4], [4,3], [4,4]]
   },
   4: {
     name: "Lantai Jelly Emas",
-    moves: 25,
-    candyTypes: 6,
+    moves: 28,
+    candyTypes: 5,
     type: "jelly",
-    jellyCount: 12,
+    jellyCount: 10,
     holes: []
   }
   // Tinggal copy-paste blok angka 5, 6, dst. kalau mau nambah level manual!
@@ -53,8 +53,8 @@ function getLevelConfig(lvl) {
   const missionPool = ["score", "ice", "collect", "jelly"];
   const missionType = missionPool[lvl % missionPool.length];
   const layoutType = lvl % 4;
-  const candyCount = 6;
-  const baseMoves = Math.max(18, 26 - Math.floor(lvl / 10));
+  const candyCount = lvl <= 14 ? 5 : (lvl % 3 === 0 ? 6 : 5);
+  const baseMoves = Math.max(24, 28 - Math.floor(lvl / 25));
 
   let holes = [];
   if (layoutType === 1) holes = [[0,0],[0,7],[7,0],[7,7]];
@@ -68,10 +68,10 @@ function getLevelConfig(lvl) {
     candyTypes: candyCount,
     holes,
     type: missionType,
-    targetScore: 1200 + (lvl - 1) * 450,
+    targetScore: 800 + (lvl - 1) * 260,
     targetCandy: lvl % candyCount,
-    targetCandyCount: 16 + Math.floor(lvl * 1.5),
-    iceCount: missionType === "ice" ? Math.min(18, 6 + Math.floor(lvl * 0.85)) : 0,
-    jellyCount: missionType === "jelly" ? Math.min(20, 8 + Math.floor(lvl * 0.9)) : 0
+    targetCandyCount: Math.min(28, 12 + Math.floor(lvl * 0.7)),
+    iceCount: missionType === "ice" ? Math.min(12, 5 + Math.floor(lvl * 0.5)) : 0,
+    jellyCount: missionType === "jelly" ? Math.min(14, 6 + Math.floor(lvl * 0.55)) : 0
   };
 }
