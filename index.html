@@ -22,7 +22,9 @@
     @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@500;700;800&display=swap');
 
     :root {
-      --board-size: min(calc(100vw - 1.5rem), 460px);
+      --board-size: min(calc(100vw - 1rem), 520px);
+      --board-w: var(--board-size);
+      --board-h: var(--board-size);
     }
 
     body {
@@ -59,8 +61,8 @@
     }
 
     #boardViewport {
-      width: var(--board-size, min(calc(100vw - 1.5rem), 460px));
-      height: var(--board-size, min(calc(100vw - 1.5rem), 460px));
+      width: var(--board-w, min(calc(100vw - 1rem), 520px));
+      height: var(--board-h, min(calc(100vw - 1rem), 520px));
       position: relative;
       overflow: hidden;
       border-radius: 0.9rem;
@@ -507,7 +509,7 @@
     }
   </style>
 </head>
-<body class="h-[100dvh] overflow-hidden flex flex-col items-center justify-start p-1.5 sm:p-4">
+<body class="h-[100dvh] overflow-hidden flex flex-col items-center justify-start p-1 sm:p-2.5">
 
   <!-- Shared SVG Gradients untuk Permen & Rintangan Glossy -->
   <svg aria-hidden="true" style="position:absolute;width:0;height:0;pointer-events:none;">
@@ -692,7 +694,7 @@
   <!-- ========================================== -->
   <!-- 2. LAYAR GAMEPLAY (TERSEMBUNYI SAAT AWAL)  -->
   <!-- ========================================== -->
-  <div id="gameScreen" class="hidden w-full max-w-lg sm:max-w-xl h-full overflow-y-auto flex-col items-center justify-start gap-1.5 sm:gap-2.5">
+  <div id="gameScreen" class="hidden w-full max-w-2xl h-full overflow-y-auto flex-col items-center justify-between gap-1 sm:gap-2">
 
     <!-- Top Navbar Gameplay -->
     <header class="w-full shrink-0 glass rounded-2xl px-2 py-1.5 sm:p-2 flex items-center justify-between gap-1">
@@ -725,10 +727,10 @@
     </header>
 
     <!-- Main Game Area -->
-    <main class="w-full flex-1 min-h-0 flex flex-col items-center justify-start gap-1.5 sm:gap-2.5">
+    <main class="w-full flex-1 min-h-0 flex flex-col items-center justify-between gap-1 sm:gap-2">
 
       <!-- Mission & Stats Card -->
-      <div id="missionCard" class="w-full shrink-0 glass rounded-2xl px-2.5 py-1.5 sm:p-3 flex flex-col gap-1 sm:gap-2">
+      <div id="missionCard" class="w-full shrink-0 glass rounded-2xl px-2.5 py-1.5 sm:p-2.5 flex flex-col gap-1 sm:gap-1.5">
         <div class="flex items-center justify-between gap-2">
           <div class="flex flex-col gap-1 min-w-0 flex-1">
             <span class="text-[11px] tracking-wide text-slate-400 font-bold block leading-tight truncate">
@@ -757,7 +759,7 @@
 
       <!-- Game Board -->
       <div id="boardWrapper" class="flex-1 min-h-[176px] flex items-center justify-center w-full">
-        <div id="boardTray" class="p-1.5 sm:p-2 rounded-2xl border border-white/15 relative flex items-center justify-center">
+        <div id="boardTray" class="p-1 sm:p-1.5 rounded-2xl border border-white/15 relative flex items-center justify-center">
           <div id="boardViewport">
             <div id="boardSockets"></div>
             <div id="boardHoleBadges" class="pointer-events-none absolute inset-0 z-[2]"></div>
@@ -878,35 +880,37 @@
           </button>
         </div>
 
-        <!-- 3. Tentang Game (Disesuaikan dengan Permata, Rintangan & Booster) -->
-        <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
+        <!-- 3. Tentang Game (Gambar Item Asli dari Game) -->
+        <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-3">
           <h3 class="font-extrabold text-sm text-amber-300">📖 Tentang Game</h3>
 
           <div class="space-y-1 text-[11px] text-slate-300 leading-relaxed">
             <p class="font-bold text-white">Cara Bermain:</p>
             <p>• Geser atau ketuk dua permata bersebelahan untuk mencocokkan minimal <b>3 permata sama</b>.</p>
-            <p>• <b>6 Jenis Permata:</b> Hati Merah ❤️, Heksagon Kuning ⬡, Zamrud Hijau 🟩, Safir Biru 🔵, Berlian Ungu 💎, Bintang Oranye ⭐.</p>
-            <p>• Hancurkan rintangan di sebelahnya: <b>Es ❄️</b> & <b>Madu 🍯</b> (1× hit), <b>Es Kristal 🧊</b>, <b>Sarang Madu 🧇</b> & <b>Peti Kayu 📦</b> (2× hit), serta <b>Batu Obsidian 🪨</b> (3× hit).</p>
           </div>
 
-          <div class="border-t border-white/10 pt-2 space-y-1.5 text-[11px] text-slate-300">
-            <p class="font-bold text-white">Item Spesial (Hasil Match):</p>
-            <p>• <b class="text-emerald-300">Roket 🚀 (Persegi 2×2):</b> Terbang otomatis menghancurkan target misi (Es, Madu, atau permata target).</p>
-            <p>• <b class="text-sky-300">Laser ↔️ / ↕️ (4 Sebaris):</b> Menyapu bersih 1 baris mendatar atau 1 kolom tegak penuh.</p>
-            <p>• <b class="text-amber-300">Bom 💣 (5 Bentuk L / T):</b> Meledak <b>2 kali</b> di area 3×3 sekitarnya.</p>
-            <p>• <b class="text-pink-300">Bola Pelangi 🌈 (5 Sebaris Lurus):</b> Tukar dengan warna apa saja untuk menghancurkan semua permata warna tersebut.</p>
-            <p class="text-slate-400 italic pt-0.5">*Tips: Ketuk 2× pada item spesial untuk langsung meledakkannya!</p>
+          <div class="border-t border-white/10 pt-2.5 space-y-1.5">
+            <p class="font-bold text-white text-[11px]">6 Jenis Permata:</p>
+            <div id="settingsCandiesGrid" class="grid grid-cols-3 gap-1.5"></div>
           </div>
 
-          <div class="border-t border-white/10 pt-2 space-y-1 text-[11px] text-slate-300">
-            <p class="font-bold text-white">Booster Bawah Papan (Tanpa Mengurangi Langkah):</p>
-            <p>• <b>Palu Penghancur 🔨:</b> Hancurkan 1 permata atau beri 1 hit keras ke rintangan mana saja.</p>
-            <p>• <b>Sarung Tangan Tukar 🧤:</b> Tukar bebas 2 permata bersebelahan tanpa harus langsung cocok.</p>
-            <p>• <b>Acak Papan 🔀:</b> Susun ulang seluruh posisi permata di papan.</p>
-            <p>• <b>Bom Pelangi 🌈:</b> Pilih 1 permata untuk meledakkan seluruh warna yang sama di papan.</p>
+          <div class="border-t border-white/10 pt-2.5 space-y-1.5">
+            <p class="font-bold text-white text-[11px]">Rintangan Papan (Cocokkan di Sebelahnya):</p>
+            <div id="settingsObstaclesGrid" class="grid grid-cols-3 gap-1.5"></div>
           </div>
 
-          <div class="border-t border-white/10 pt-2 space-y-1 text-[11px] text-slate-300">
+          <div class="border-t border-white/10 pt-2.5 space-y-1.5">
+            <p class="font-bold text-white text-[11px]">Item Spesial (Hasil Match):</p>
+            <div id="settingsSpecialsList" class="space-y-1.5"></div>
+            <p class="text-[11px] text-slate-400 italic pt-0.5">*Tips: Ketuk 2× pada item spesial untuk langsung meledakkannya!</p>
+          </div>
+
+          <div class="border-t border-white/10 pt-2.5 space-y-1.5">
+            <p class="font-bold text-white text-[11px]">Booster Bawah Papan (Tanpa Mengurangi Langkah):</p>
+            <div id="settingsBoostersList" class="space-y-1.5"></div>
+          </div>
+
+          <div class="border-t border-white/10 pt-2.5 space-y-1 text-[11px] text-slate-300">
             <p class="font-bold text-white">Kombinasi Spesial (Tukar 2 Spesial):</p>
             <p>• <b>Roket + Roket:</b> Meluncurkan 3 roket target sekaligus!</p>
             <p>• <b>Roket + Laser / Bom:</b> Roket membawa ledakan besar langsung ke target misi.</p>
@@ -917,7 +921,7 @@
             <p>• <b>Bola Pelangi + Bola Pelangi:</b> Bersihkan seluruh papan seketika.</p>
           </div>
 
-          <div class="border-t border-white/10 pt-2 space-y-1 text-[11px] text-slate-300">
+          <div class="border-t border-white/10 pt-2.5 space-y-1 text-[11px] text-slate-300">
             <p class="font-bold text-white">Hadiah & Koin:</p>
             <p>• Klaim <b>Hadiah Harian</b> setiap hari (streak 7 hari) dan buka <b>Peti Bintang</b> tiap mengumpulkan <b>10 ⭐</b>.</p>
             <p>• Gunakan <b>Koin 🪙</b> di Toko Item atau untuk membeli <b>+5 Langkah</b> saat hampir menang.</p>
@@ -974,8 +978,8 @@
     </div>
   </div>
 
-  <script src="levels.js?v=7"></script>
-  <script src="game.js?v=7"></script>
+  <script src="levels.js?v=8"></script>
+  <script src="game.js?v=8"></script>
   <script>
     if (!window.__MYGAME_V4_READY__) {
       Promise.all([

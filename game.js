@@ -2604,9 +2604,113 @@ function updateHintButtonUI() {
   }
 }
 
+function renderSettingsGuide() {
+  const candiesEl = document.getElementById("settingsCandiesGrid");
+  if (candiesEl) {
+    candiesEl.innerHTML = CANDIES.map(
+      (c) => `
+        <div class="flex flex-col items-center gap-1 p-2 rounded-xl bg-white/5 border border-white/10 text-center">
+          <div class="w-8 h-8 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full">${buildCandySvg(c.id, null)}</div>
+          <span class="text-[10px] font-bold text-slate-200 leading-tight">${c.name}</span>
+        </div>
+      `
+    ).join("");
+  }
+
+  const obsEl = document.getElementById("settingsObstaclesGrid");
+  if (obsEl) {
+    const obsItems = [
+      { type: -2, hp: 1, name: "Es", hit: "1× Hit" },
+      { type: -2, hp: 2, name: "Es Kristal", hit: "2× Hit" },
+      { type: -3, hp: 1, name: "Madu", hit: "1× Hit" },
+      { type: -3, hp: 2, name: "Sarang Madu", hit: "2× Hit" },
+      { type: -4, hp: 2, name: "Peti Kayu", hit: "2× Hit" },
+      { type: -5, hp: 3, name: "Batu Obsidian", hit: "3× Hit" }
+    ];
+    obsEl.innerHTML = obsItems
+      .map(
+        (o) => `
+          <div class="flex flex-col items-center gap-1 p-2 rounded-xl bg-white/5 border border-white/10 text-center">
+            <div class="w-8 h-8 relative flex items-center justify-center [&>svg]:w-full [&>svg]:h-full">${buildObstacleSvg(o.type, o.hp)}</div>
+            <span class="text-[10px] font-bold text-slate-200 leading-tight">${o.name}</span>
+            <span class="text-[9px] font-bold text-amber-300 leading-none">${o.hit}</span>
+          </div>
+        `
+      )
+      .join("");
+  }
+
+  const specialsEl = document.getElementById("settingsSpecialsList");
+  if (specialsEl) {
+    const specials = [
+      {
+        svg: buildCandySvg(0, "fish"),
+        title: "Roket (Persegi 2×2)",
+        color: "text-emerald-300",
+        desc: "Terbang otomatis menghancurkan target misi (Es, Madu, atau permata target)."
+      },
+      {
+        svg: buildCandySvg(3, "striped_h"),
+        title: "Laser Mendatar (4 Sebaris)",
+        color: "text-sky-300",
+        desc: "Menyapu bersih 1 baris mendatar penuh."
+      },
+      {
+        svg: buildCandySvg(0, "striped_v"),
+        title: "Laser Tegak (4 Sebaris)",
+        color: "text-rose-300",
+        desc: "Menyapu bersih 1 kolom tegak penuh."
+      },
+      {
+        svg: buildCandySvg(1, "wrapped"),
+        title: "Bom (5 Bentuk L / T)",
+        color: "text-amber-300",
+        desc: "Meledak 2 kali di area 3×3 sekitarnya."
+      },
+      {
+        svg: buildCandySvg(0, "bomb"),
+        title: "Bola Pelangi (5 Sebaris Lurus)",
+        color: "text-pink-300",
+        desc: "Tukar dengan permata apa saja untuk menghancurkan semua warna tersebut."
+      }
+    ];
+    specialsEl.innerHTML = specials
+      .map(
+        (s) => `
+          <div class="flex items-center gap-2.5 p-2 rounded-xl bg-white/5 border border-white/10">
+            <div class="w-8 h-8 shrink-0 flex items-center justify-center [&>svg]:w-full [&>svg]:h-full">${s.svg}</div>
+            <div class="min-w-0 text-[11px] leading-snug">
+              <p class="font-extrabold ${s.color}">${s.title}</p>
+              <p class="text-slate-300 text-[10px]">${s.desc}</p>
+            </div>
+          </div>
+        `
+      )
+      .join("");
+  }
+
+  const boostersEl = document.getElementById("settingsBoostersList");
+  if (boostersEl) {
+    boostersEl.innerHTML = Object.values(BOOSTER_DEFS)
+      .map(
+        (b) => `
+          <div class="flex items-center gap-2.5 p-2 rounded-xl bg-white/5 border border-white/10">
+            <div class="w-8 h-8 shrink-0 flex items-center justify-center">${b.svg}</div>
+            <div class="min-w-0 text-[11px] leading-snug">
+              <p class="font-extrabold text-white">${b.fullName}</p>
+              <p class="text-slate-300 text-[10px]">${b.desc}</p>
+            </div>
+          </div>
+        `
+      )
+      .join("");
+  }
+}
+
 function openSettingsModal() {
   updateHintButtonUI();
   updateSoundButtonUI();
+  renderSettingsGuide();
   const modal = document.getElementById("settingsModal");
   modal.classList.remove("hidden");
   modal.classList.add("flex");
@@ -4009,12 +4113,25 @@ function resizeBoardToFit() {
   const rect = wrapper.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
 
-  const availW = Math.max(160, rect.width - 12);
-  const availH = Math.max(160, rect.height - 8);
-  const finalSize = Math.floor(Math.max(160, Math.min(availW, availH, 520)));
-  cachedBoardSize = finalSize;
+  const availW = Math.max(160, Math.floor(rect.width - 12));
+  const availH = Math.max(160, Math.floor(rect.height - 12));
 
-  document.documentElement.style.setProperty("--board-size", `${finalSize}px`);
+  let boardW, boardH;
+  if (availH >= availW) {
+    boardW = availW;
+    boardH = Math.min(availH, Math.round(availW * 1.25));
+  } else {
+    boardH = availH;
+    boardW = Math.min(availW, Math.round(availH * 1.15));
+  }
+
+  boardW = Math.max(160, Math.min(boardW, 760));
+  boardH = Math.max(160, Math.min(boardH, 760));
+  cachedBoardSize = Math.min(boardW, boardH);
+
+  document.documentElement.style.setProperty("--board-w", `${boardW}px`);
+  document.documentElement.style.setProperty("--board-h", `${boardH}px`);
+  document.documentElement.style.setProperty("--board-size", `${cachedBoardSize}px`);
 }
 
 if (typeof ResizeObserver !== "undefined") {
