@@ -4125,7 +4125,6 @@ let leaderboardEntries = [];
 let leaderboardSortKey = "highScore";
 let leaderboardLoading = false;
 let leaderboardError = "";
-let leaderboardNotice = "";
 let leaderboardFetchedAt = 0;
 let leaderboardFetchPromise = null;
 
@@ -4281,23 +4280,20 @@ async function fetchGasLeaderboard() {
 async function refreshLeaderboard(isManualRefresh = false) {
   const modal = document.getElementById("leaderboardModal");
   const now = Date.now();
-  leaderboardNotice = "";
 
   // Hemat kuota: jika sudah ada fetch berjalan, pakai yang sedang berjalan
   if (leaderboardFetchPromise) {
     return leaderboardFetchPromise;
   }
 
-  // Hemat kuota: saat modal dibuka ulang < 60 detik, gunakan cache lokal
+  // Hemat kuota: saat modal dibuka ulang < 60 detik, gunakan cache lokal diam-diam
   if (!isManualRefresh && leaderboardFetchedAt > 0 && now - leaderboardFetchedAt < LEADERBOARD_CACHE_TTL_MS && !leaderboardError) {
     renderLeaderboardModal();
     return;
   }
 
-  // Anti-spam tombol refresh manual (cooldown 15 detik)
+  // Anti-spam tombol refresh manual (cooldown 15 detik diam-diam)
   if (isManualRefresh && leaderboardFetchedAt > 0 && now - leaderboardFetchedAt < LEADERBOARD_REFRESH_COOLDOWN_MS) {
-    const waitSec = Math.ceil((LEADERBOARD_REFRESH_COOLDOWN_MS - (now - leaderboardFetchedAt)) / 1000);
-    leaderboardNotice = `Data baru saja dimuat. Tunggu ${waitSec} dtk untuk muat ulang.`;
     renderLeaderboardModal();
     return;
   }
@@ -4344,7 +4340,6 @@ function renderLeaderboardModal() {
   const selfBadgeEl = document.getElementById("lbSelfRankBadge");
   const authHintEl = document.getElementById("lbAuthHint");
   const accountBtnEl = document.getElementById("lbAccountBtn");
-  const cacheNoteEl = document.getElementById("lbCacheNote");
 
   if (selfNameEl) {
     selfNameEl.textContent = playerState.username ? `@${playerState.username}` : "Pemain Tamu";
@@ -4377,23 +4372,6 @@ function renderLeaderboardModal() {
       authHintEl.className = "text-[11px] text-slate-400 leading-snug";
       accountBtnEl.textContent = "Login / Daftar";
       accountBtnEl.className = "px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-extrabold transition active:scale-95 whitespace-nowrap shrink-0";
-    }
-  }
-
-  if (cacheNoteEl) {
-    if (leaderboardNotice) {
-      cacheNoteEl.textContent = leaderboardNotice;
-      cacheNoteEl.className = "text-[10px] text-amber-300 text-center -mt-1";
-    } else if (leaderboardFetchedAt > 0) {
-      const timeStr = new Date(leaderboardFetchedAt).toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit"
-      });
-      cacheNoteEl.textContent = `Diperbarui pukul ${timeStr} (cache 60 dtk agar hemat kuota)`;
-      cacheNoteEl.className = "text-[10px] text-slate-400 text-center -mt-1";
-    } else {
-      cacheNoteEl.className = "text-[10px] text-slate-400 text-center -mt-1 hidden";
     }
   }
 
