@@ -322,59 +322,90 @@ function buildCandySvg(type, special) {
 
 function buildObstacleSvg(type, hp) {
   if (type === -2) {
-    // Es / Es Kristal
-    const cracks = hp === 1
-      ? `<path d="M18 14 L29 28 L22 39 L34 50 M45 18 L34 31 L48 44" stroke="#ffffff" stroke-width="2.5" fill="none" stroke-linecap="round"/>`
-      : `<path d="M16 20 L26 20 M21 15 L21 25 M41 36 L49 44 M49 36 L41 44" stroke="#ffffff" stroke-width="2" stroke-opacity="0.7" stroke-linecap="round"/>`;
+    // Es / Es Kristal: Blok Es Salju Penuh Petak + Kepingan Salju
+    const thickFrame =
+      hp >= 2
+        ? `<rect x="2" y="2" width="60" height="60" rx="9" fill="none" stroke="#e0f2fe" stroke-width="3.2"/><path d="M2 2 L14 14 M62 2 L50 14 M2 62 L14 50 M62 62 L50 50" stroke="#bae6fd" stroke-width="2.4" stroke-linecap="round"/>`
+        : "";
+    const cracks =
+      hp === 1
+        ? `<path d="M10 18 L24 31 L18 45 L30 58 M52 20 L38 35 L49 52" stroke="#ffffff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`
+        : "";
     return `
       <svg viewBox="0 0 64 64" aria-label="Es">
-        <rect x="6" y="6" width="52" height="52" rx="12" fill="url(#g-ice)" fill-opacity="${hp >= 2 ? 0.94 : 0.72}" stroke="#e0f2fe" stroke-width="2.5"/>
-        <polygon points="10,10 50,10 38,24 10,24" fill="url(#g-shine)"/>
+        <rect x="2" y="2" width="60" height="60" rx="9" fill="url(#g-ice)" fill-opacity="${hp >= 2 ? 0.96 : 0.82}" stroke="#7dd3fc" stroke-width="2.2"/>
+        <path d="M3 16 Q13 23 22 15 Q32 22 42 14 Q52 21 61 15 L61 6 Q61 3 58 3 L6 3 Q3 3 3 6 Z" fill="#f0f9ff" fill-opacity="0.92"/>
+        <g stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" opacity="0.9">
+          <line x1="32" y1="22" x2="32" y2="50"/>
+          <line x1="20" y1="29" x2="44" y2="43"/>
+          <line x1="44" y1="29" x2="20" y2="43"/>
+          <circle cx="32" cy="36" r="4.5" fill="#bae6fd" stroke="#ffffff" stroke-width="1.8"/>
+        </g>
+        ${thickFrame}
         ${cracks}
       </svg>
     `;
   }
   if (type === -3) {
-    // Madu / Sarang Madu
-    const detail = hp >= 2
-      ? `<polygon points="32,14 44,21 44,35 32,42 20,35 20,21" fill="none" stroke="#fef08a" stroke-width="2.2"/><path d="M20 21 L32 28 L44 21 M32 28 L32 42" stroke="#fef08a" stroke-width="2" fill="none"/>`
-      : `<path d="M18 22 Q32 34 46 22 Q44 46 32 48 Q20 46 18 22 Z" fill="#fef08a" fill-opacity="0.55"/>`;
+    // Madu / Sarang Madu: Blok Madu Meleleh + Sarang Lebah Penuh Petak
+    const waxCrust =
+      hp >= 2
+        ? `<rect x="2" y="2" width="60" height="60" rx="9" fill="none" stroke="#78350f" stroke-width="3.2"/><rect x="4.5" y="4.5" width="55" height="55" rx="7" fill="none" stroke="#fef08a" stroke-width="1.6"/>`
+        : "";
     return `
       <svg viewBox="0 0 64 64" aria-label="Madu">
-        <rect x="6" y="6" width="52" height="52" rx="13" fill="url(#g-honey)" fill-opacity="${hp >= 2 ? 0.94 : 0.76}" stroke="#fef08a" stroke-width="2.5"/>
-        <path d="M12 12 Q32 8 52 12 L48 22 Q32 18 16 22 Z" fill="url(#g-shine)"/>
-        ${detail}
+        <rect x="2" y="2" width="60" height="60" rx="9" fill="url(#g-honey)" fill-opacity="${hp >= 2 ? 0.96 : 0.86}" stroke="#fbbf24" stroke-width="2.2"/>
+        <g fill="#78350f" fill-opacity="0.28" stroke="#fef08a" stroke-width="1.6" stroke-linejoin="round">
+          <polygon points="22,26 29,30 29,38 22,42 15,38 15,30"/>
+          <polygon points="42,26 49,30 49,38 42,42 35,38 35,30"/>
+          <polygon points="32,39 39,43 39,51 32,55 25,51 25,43"/>
+        </g>
+        <path d="M3 16 C8 28 15 28 19 18 C23 11 27 29 33 29 C39 29 42 13 47 21 C51 28 57 25 61 16 L61 6 Q61 3 58 3 L6 3 Q3 3 3 6 Z" fill="#fef08a" fill-opacity="0.94"/>
+        <circle cx="15" cy="12" r="2.2" fill="#ffffff" fill-opacity="0.7"/>
+        <circle cx="38" cy="11" r="2.5" fill="#ffffff" fill-opacity="0.6"/>
+        ${waxCrust}
       </svg>
     `;
   }
   if (type === -4) {
-    // Peti Kayu
-    const crack = hp === 1
-      ? `<path d="M12 18 L34 32 L24 44 L50 52" stroke="#fef3c7" stroke-width="2.6" fill="none" stroke-linecap="round"/>`
-      : "";
+    // Peti Kayu: Peti Kayu Kasar dengan Bingkai Besi & Paku
+    const crack =
+      hp === 1
+        ? `<path d="M12 16 L33 32 L22 46 L52 54" stroke="#fef3c7" stroke-width="2.8" fill="none" stroke-linecap="round"/>`
+        : "";
     return `
       <svg viewBox="0 0 64 64" aria-label="Peti Kayu">
-        <rect x="6" y="6" width="52" height="52" rx="10" fill="url(#g-wood)" stroke="#fbbf24" stroke-width="2.2"/>
-        <rect x="13" y="13" width="38" height="38" rx="5" fill="none" stroke="#78350f" stroke-width="3"/>
-        <line x1="13" y1="13" x2="51" y2="51" stroke="#b45309" stroke-width="5" stroke-linecap="round"/>
-        <line x1="51" y1="13" x2="13" y2="51" stroke="#d97706" stroke-width="4" stroke-linecap="round"/>
-        <circle cx="11" cy="11" r="2" fill="#fde68a"/><circle cx="53" cy="11" r="2" fill="#fde68a"/>
-        <circle cx="11" cy="53" r="2" fill="#fde68a"/><circle cx="53" cy="53" r="2" fill="#fde68a"/>
+        <rect x="2" y="2" width="60" height="60" rx="6" fill="url(#g-wood)" stroke="#451a03" stroke-width="2.4"/>
+        <line x1="4" y1="22" x2="60" y2="22" stroke="#451a03" stroke-width="2"/>
+        <line x1="4" y1="42" x2="60" y2="42" stroke="#451a03" stroke-width="2"/>
+        <rect x="9" y="9" width="46" height="46" rx="3" fill="none" stroke="#78350f" stroke-width="4.5"/>
+        <line x1="11" y1="11" x2="53" y2="53" stroke="#92400e" stroke-width="6.5" stroke-linecap="round"/>
+        <line x1="53" y1="11" x2="11" y2="53" stroke="#b45309" stroke-width="5.5" stroke-linecap="round"/>
+        <rect x="2" y="2" width="11" height="11" rx="2" fill="#475569" stroke="#cbd5e1" stroke-width="1.2"/>
+        <rect x="51" y="2" width="11" height="11" rx="2" fill="#475569" stroke="#cbd5e1" stroke-width="1.2"/>
+        <rect x="2" y="51" width="11" height="11" rx="2" fill="#475569" stroke="#cbd5e1" stroke-width="1.2"/>
+        <rect x="51" y="51" width="11" height="11" rx="2" fill="#475569" stroke="#cbd5e1" stroke-width="1.2"/>
+        <circle cx="7.5" cy="7.5" r="1.6" fill="#e2e8f0"/><circle cx="56.5" cy="7.5" r="1.6" fill="#e2e8f0"/>
+        <circle cx="7.5" cy="56.5" r="1.6" fill="#e2e8f0"/><circle cx="56.5" cy="56.5" r="1.6" fill="#e2e8f0"/>
         ${crack}
       </svg>
     `;
   }
-  // -5: Batu Obsidian
-  const fracture = hp <= 2
-    ? `<path d="M16 14 L31 30 L22 44 M46 18 L31 30 L48 46" stroke="#cbd5e1" stroke-width="${hp === 1 ? 3 : 2}" fill="none" stroke-linecap="round"/>`
-    : "";
-  const extraCrack = hp === 1
-    ? `<path d="M12 34 L31 30 L34 52" stroke="#f8fafc" stroke-width="2.5" fill="none" stroke-linecap="round"/>`
-    : "";
+  // -5: Batu Obsidian: Dinding Batu Pahat Berat dengan Sabuk Besi
+  const fracture =
+    hp <= 2
+      ? `<path d="M12 12 L31 30 L20 48 M50 14 L31 30 L52 50" stroke="#f59e0b" stroke-width="${hp === 1 ? 3 : 2}" fill="none" stroke-linecap="round"/>`
+      : "";
+  const extraCrack =
+    hp === 1
+      ? `<path d="M8 34 L31 30 L34 58" stroke="#fef08a" stroke-width="2.6" fill="none" stroke-linecap="round"/>`
+      : "";
   return `
     <svg viewBox="0 0 64 64" aria-label="Batu Obsidian">
-      <polygon points="16,7 48,7 57,16 57,48 48,57 16,57 7,48 7,16" fill="url(#g-stone)" stroke="#94a3b8" stroke-width="2.4" stroke-linejoin="round"/>
-      <polygon points="18,12 46,12 52,18 52,24 12,24 12,18" fill="url(#g-shine)" fill-opacity="0.45"/>
+      <polygon points="8,2 56,2 62,8 62,56 56,62 8,62 2,56 2,8" fill="url(#g-stone)" stroke="#334155" stroke-width="2.6" stroke-linejoin="round"/>
+      <polygon points="14,10 50,10 54,16 54,48 50,54 14,54 10,48 10,16" fill="#1e293b" fill-opacity="0.55" stroke="#64748b" stroke-width="1.6"/>
+      <rect x="2" y="27" width="60" height="10" fill="#334155" fill-opacity="0.85" stroke="#94a3b8" stroke-width="1.2"/>
+      <circle cx="9" cy="32" r="2.2" fill="#cbd5e1"/><circle cx="55" cy="32" r="2.2" fill="#cbd5e1"/>
       ${fracture}
       ${extraCrack}
     </svg>
@@ -1334,15 +1365,17 @@ function populateSpriteContent(el, cell) {
     if (hp > 1) {
       const hpBadge = document.createElement("span");
       hpBadge.className =
-        "absolute bottom-0.5 right-0.5 px-1.5 py-0.2 rounded-md bg-slate-950/85 border border-white/25 text-[10px] font-black text-white leading-tight shadow tabular-nums z-10 pointer-events-none";
+        "absolute bottom-0.5 right-0.5 px-1.5 py-0.2 rounded-md bg-slate-950/90 border border-white/30 text-[10px] font-black text-white leading-tight shadow tabular-nums z-10 pointer-events-none";
       hpBadge.textContent = hp;
       hitArea.appendChild(hpBadge);
     }
+    el.classList.add("tile-obstacle");
     el.classList.remove("tile-special-glow", "special-wrapped-armed");
     hitArea.style.cursor = "default";
   } else {
     inner.innerHTML = buildCandySvg(cell.type, cell.special);
     hitArea.appendChild(inner);
+    el.classList.remove("tile-obstacle");
     el.classList.toggle("tile-special-glow", Boolean(cell.special && cell.special !== "wrapped_armed"));
     el.classList.toggle("special-wrapped-armed", cell.special === "wrapped_armed");
     hitArea.style.cursor = "pointer";
