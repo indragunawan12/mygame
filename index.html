@@ -80,6 +80,8 @@
       position: relative;
       overflow: hidden;
       border-radius: 0.9rem;
+      contain: layout style paint;
+      transform: translateZ(0);
     }
 
     #boardSockets {
@@ -91,6 +93,7 @@
       gap: clamp(2px, 0.7vw, 4px);
       padding: 2px;
       pointer-events: none;
+      contain: layout style paint;
     }
 
     #board {
@@ -98,6 +101,7 @@
       inset: 0;
       touch-action: none;
       user-select: none;
+      contain: layout style;
     }
 
     .board-socket {
@@ -112,7 +116,7 @@
       border-radius: clamp(0.45rem, 1.5vw, 0.72rem);
     }
 
-    /* Sprite Tile yang diposisikan absolut lewat transform */
+    /* Sprite Tile yang diposisikan absolut lewat GPU transform */
     .tile-sprite {
       position: absolute;
       top: 0;
@@ -123,7 +127,10 @@
       box-sizing: border-box;
       touch-action: none;
       will-change: transform;
+      contain: layout style;
       z-index: 5;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
     }
 
     .tile-sprite.tile-obstacle {
@@ -150,149 +157,142 @@
       justify-content: center;
       position: relative;
       pointer-events: none;
-      transition: transform 0.14s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.14s ease;
+      will-change: transform;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
     }
 
     .tile-inner svg {
       width: 88%;
       height: 88%;
       display: block;
-      filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.45));
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.4));
     }
 
     .tile-obstacle .tile-inner svg {
       width: 100%;
       height: 100%;
-      filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7));
+      filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.58));
     }
 
     /* Seleksi hidup */
     @keyframes selectedBounce {
-      0%, 100% { transform: scale(1.1); }
-      50% { transform: scale(1.2); }
+      0%, 100% { transform: scale3d(1.08, 1.08, 1); }
+      50% { transform: scale3d(1.18, 1.18, 1); }
     }
     .tile-selected {
       z-index: 20 !important;
     }
     .tile-selected .tile-hitarea {
       background: radial-gradient(circle, rgba(250, 204, 21, 0.25), transparent 72%);
-      box-shadow: 0 0 0 2px #facc15, 0 0 18px rgba(250, 204, 21, 0.85);
+      box-shadow: 0 0 0 2px #facc15, 0 0 14px rgba(250, 204, 21, 0.78);
     }
     .tile-selected .tile-inner {
-      animation: selectedBounce 0.75s ease-in-out infinite;
+      animation: selectedBounce 0.72s ease-in-out infinite;
     }
 
-    /* Hint directional nudge (persis game asli!) */
+    /* Hint directional nudge (pure transform 60fps) */
     @keyframes hintNudge {
-      0%, 100% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
-      45% { transform: translate3d(var(--hint-dx, 0px), var(--hint-dy, 0px), 0) scale(1.12); filter: brightness(1.22); }
-      70% { transform: translate3d(0, 0, 0) scale(1); filter: brightness(1); }
+      0%, 100% { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
+      45% { transform: translate3d(var(--hint-dx, 0px), var(--hint-dy, 0px), 0) scale3d(1.12, 1.12, 1); }
+      72% { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); }
     }
     .tile-hint {
       z-index: 15 !important;
     }
     .tile-hint .tile-hitarea {
-      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.85), 0 0 14px rgba(56, 189, 248, 0.6);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.85), 0 0 12px rgba(56, 189, 248, 0.55);
     }
     .tile-hint .tile-inner {
-      animation: hintNudge 1.25s ease-in-out infinite;
+      animation: hintNudge 1.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
     }
 
     /* Gagal tukar (wobble) */
     @keyframes invalidWobble {
-      0%, 100% { transform: translateX(0); }
-      20% { transform: translateX(-6px) rotate(-5deg); }
-      45% { transform: translateX(6px) rotate(5deg); }
-      70% { transform: translateX(-4px) rotate(-3deg); }
-      85% { transform: translateX(4px) rotate(3deg); }
+      0%, 100% { transform: translate3d(0, 0, 0); }
+      20% { transform: translate3d(-6px, 0, 0) rotate(-5deg); }
+      45% { transform: translate3d(6px, 0, 0) rotate(5deg); }
+      70% { transform: translate3d(-4px, 0, 0) rotate(-3deg); }
+      85% { transform: translate3d(4px, 0, 0) rotate(3deg); }
     }
     .tile-invalid .tile-inner {
-      animation: invalidWobble 0.28s ease-out;
+      animation: invalidWobble 0.25s ease-out;
     }
 
     /* Animasi perpindahan saat swap (atas & bawah) */
     @keyframes swapLift {
-      0% { transform: scale(1.06); }
-      50% { transform: scale(1.22); filter: brightness(1.18); }
-      100% { transform: scale(1); filter: brightness(1); }
+      0% { transform: scale3d(1.06, 1.06, 1); }
+      50% { transform: scale3d(1.2, 1.2, 1); }
+      100% { transform: scale3d(1, 1, 1); }
     }
     @keyframes swapTuck {
-      0% { transform: scale(1); }
-      50% { transform: scale(0.84); filter: brightness(0.88); }
-      100% { transform: scale(1); filter: brightness(1); }
+      0% { transform: scale3d(1, 1, 1); }
+      50% { transform: scale3d(0.86, 0.86, 1); opacity: 0.88; }
+      100% { transform: scale3d(1, 1, 1); opacity: 1; }
     }
     .tile-swap-top { z-index: 28 !important; }
-    .tile-swap-top .tile-inner { animation: swapLift 0.21s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .tile-swap-top .tile-inner { animation: swapLift 0.18s cubic-bezier(0.22, 1, 0.36, 1) both; }
     .tile-swap-bottom { z-index: 24 !important; }
-    .tile-swap-bottom .tile-inner { animation: swapTuck 0.21s cubic-bezier(0.22, 1, 0.36, 1) both; }
+    .tile-swap-bottom .tile-inner { animation: swapTuck 0.18s cubic-bezier(0.22, 1, 0.36, 1) both; }
 
-    /* Pantulan kenyal saat item mendarat dari gravitasi */
-    @keyframes tileLandBounce {
-      0% { transform: scale(0.95, 1.07); }
-      45% { transform: scale(1.1, 0.88); }
-      75% { transform: scale(0.96, 1.04); }
-      100% { transform: scale(1, 1); }
-    }
-    .tile-land-bounce .tile-inner {
-      animation: tileLandBounce 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
-    }
-
-    /* Hancur pop & kilat */
+    /* Hancur pop & kilat (pure GPU transform + opacity) */
     @keyframes tileDestroy {
-      0% { transform: scale(1) rotate(0deg); opacity: 1; filter: brightness(1); }
-      30% { transform: scale(1.28) rotate(8deg); opacity: 1; filter: brightness(1.75); }
-      100% { transform: scale(0) rotate(-22deg); opacity: 0; }
+      0% { transform: scale3d(1, 1, 1) rotate(0deg); opacity: 1; }
+      30% { transform: scale3d(1.26, 1.26, 1) rotate(8deg); opacity: 1; }
+      100% { transform: scale3d(0, 0, 1) rotate(-20deg); opacity: 0; }
     }
     .tile-destroying {
       pointer-events: none;
       z-index: 25 !important;
     }
     .tile-destroying .tile-inner {
-      animation: tileDestroy 0.24s cubic-bezier(0.34, 1.56, 0.64, 1) forwards !important;
+      animation: tileDestroy 0.21s cubic-bezier(0.34, 1.56, 0.64, 1) forwards !important;
     }
 
     /* Muncul permen spesial */
     @keyframes specialSpawnPop {
-      0% { transform: scale(0.15) rotate(-30deg); opacity: 0; filter: brightness(2); }
-      60% { transform: scale(1.28) rotate(6deg); opacity: 1; filter: brightness(1.35); }
-      100% { transform: scale(1) rotate(0deg); opacity: 1; filter: brightness(1); }
+      0% { transform: scale3d(0.18, 0.18, 1) rotate(-28deg); opacity: 0; }
+      62% { transform: scale3d(1.26, 1.26, 1) rotate(6deg); opacity: 1; }
+      100% { transform: scale3d(1, 1, 1) rotate(0deg); opacity: 1; }
     }
     .tile-spawn-special {
       z-index: 22 !important;
     }
     .tile-spawn-special .tile-inner {
-      animation: specialSpawnPop 0.36s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+      animation: specialSpawnPop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) both;
     }
 
     /* Rintangan retak */
     @keyframes blockCrackHit {
-      0% { transform: scale(1); filter: brightness(1); }
-      35% { transform: scale(1.18) rotate(-6deg); filter: brightness(1.7); }
-      70% { transform: scale(0.9) rotate(4deg); }
-      100% { transform: scale(1) rotate(0deg); filter: brightness(1); }
+      0% { transform: scale3d(1, 1, 1); }
+      35% { transform: scale3d(1.16, 1.16, 1) rotate(-5deg); }
+      70% { transform: scale3d(0.92, 0.92, 1) rotate(4deg); }
+      100% { transform: scale3d(1, 1, 1) rotate(0deg); }
     }
     .tile-hit-crack .tile-inner {
-      animation: blockCrackHit 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+      animation: blockCrackHit 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
 
-    /* Aura Permen Spesial */
-    @keyframes specialPulseGlow {
-      0%, 100% { filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.45)); }
-      50% { filter: drop-shadow(0 0 13px rgba(255, 255, 255, 0.9)); }
+    /* Aura Permen Spesial (GPU transform pulse, tanpa re-raster filter) */
+    @keyframes specialPulseScale {
+      0%, 100% { transform: scale3d(1, 1, 1); }
+      50% { transform: scale3d(1.06, 1.06, 1); }
     }
     .tile-special-glow .tile-inner svg {
-      animation: specialPulseGlow 1.5s ease-in-out infinite;
+      filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.55));
+      animation: specialPulseScale 1.6s ease-in-out infinite;
     }
 
     @keyframes wrappedPulse {
-      0%, 100% { transform: scale(1.06); filter: drop-shadow(0 0 12px #f97316) brightness(1.1); }
-      50% { transform: scale(1.22); filter: drop-shadow(0 0 24px #ef4444) brightness(1.45); }
+      0%, 100% { transform: scale3d(1.05, 1.05, 1); opacity: 0.92; }
+      50% { transform: scale3d(1.22, 1.22, 1); opacity: 1; }
     }
     .special-wrapped-armed {
       z-index: 24 !important;
     }
     .special-wrapped-armed .tile-inner {
-      animation: wrappedPulse 0.36s infinite ease-in-out;
+      animation: wrappedPulse 0.34s infinite ease-in-out;
     }
 
     @keyframes rainbowSpinSlow {
@@ -313,7 +313,7 @@
       78% { transform: translate3d(3px, 2px, 0); }
     }
     .board-shake {
-      animation: boardShake 0.28s ease-out;
+      animation: boardShake 0.26s ease-out;
     }
 
     /* ========================================== */
@@ -324,11 +324,12 @@
       pointer-events: none;
       border-radius: 50%;
       z-index: 65;
-      animation: particleBurst 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      will-change: transform, opacity;
+      animation: particleBurst 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
     @keyframes particleBurst {
-      0% { transform: translate(0, 0) scale(1.1); opacity: 1; }
-      100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+      0% { transform: translate3d(0, 0, 0) scale3d(1.1, 1.1, 1); opacity: 1; }
+      100% { transform: translate3d(var(--tx), var(--ty), 0) scale3d(0, 0, 1); opacity: 0; }
     }
 
     .shockwave-ring {
@@ -337,37 +338,39 @@
       border-radius: 999px;
       border: 3px solid rgba(255, 255, 255, 0.92);
       z-index: 60;
-      transform: translate(-50%, -50%) scale(0.2);
-      animation: shockwaveExpand 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      will-change: transform, opacity;
+      transform: translate3d(-50%, -50%, 0) scale3d(0.2, 0.2, 1);
+      animation: shockwaveExpand 0.38s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
     @keyframes shockwaveExpand {
-      0% { transform: translate(-50%, -50%) scale(0.2); opacity: 0.95; }
-      100% { transform: translate(-50%, -50%) scale(2.4); opacity: 0; }
+      0% { transform: translate3d(-50%, -50%, 0) scale3d(0.2, 0.2, 1); opacity: 0.95; }
+      100% { transform: translate3d(-50%, -50%, 0) scale3d(2.35, 2.35, 1); opacity: 0; }
     }
 
     .beam-effect {
       position: fixed;
       pointer-events: none;
       background: linear-gradient(90deg, transparent, rgba(255,255,255,0.95), #38bdf8, rgba(255,255,255,0.95), transparent);
-      box-shadow: 0 0 20px rgba(56, 189, 248, 0.95);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.85);
       z-index: 58;
       border-radius: 999px;
-      animation: beamFadeH 0.34s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      will-change: transform, opacity;
+      animation: beamFadeH 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
     .beam-effect-v {
       background: linear-gradient(180deg, transparent, rgba(255,255,255,0.95), #fb7185, rgba(255,255,255,0.95), transparent);
-      box-shadow: 0 0 20px rgba(251, 113, 133, 0.95);
-      animation: beamFadeV 0.34s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      box-shadow: 0 0 16px rgba(251, 113, 133, 0.85);
+      animation: beamFadeV 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
     @keyframes beamFadeH {
-      0% { opacity: 1; transform: scaleX(0.15) scaleY(0.8); }
-      45% { opacity: 1; transform: scaleX(1.04) scaleY(1.15); }
-      100% { opacity: 0; transform: scaleX(1.12) scaleY(0.4); }
+      0% { opacity: 1; transform: scale3d(0.15, 0.8, 1); }
+      45% { opacity: 1; transform: scale3d(1.04, 1.15, 1); }
+      100% { opacity: 0; transform: scale3d(1.12, 0.4, 1); }
     }
     @keyframes beamFadeV {
-      0% { opacity: 1; transform: scaleY(0.15) scaleX(0.8); }
-      45% { opacity: 1; transform: scaleY(1.04) scaleX(1.15); }
-      100% { opacity: 0; transform: scaleY(1.12) scaleX(0.4); }
+      0% { opacity: 1; transform: scale3d(0.8, 0.15, 1); }
+      45% { opacity: 1; transform: scale3d(1.15, 1.04, 1); }
+      100% { opacity: 0; transform: scale3d(0.4, 1.12, 1); }
     }
 
     .color-zap-beam {
@@ -377,8 +380,8 @@
       border-radius: 999px;
       transform-origin: 0 50%;
       z-index: 62;
-      box-shadow: 0 0 14px currentColor;
-      animation: zapFade 0.34s ease-out forwards;
+      will-change: transform, opacity;
+      animation: zapFade 0.3s ease-out forwards;
     }
     @keyframes zapFade {
       0% { opacity: 1; transform: rotate(var(--ang)) scaleX(0.1); }
@@ -392,8 +395,8 @@
       z-index: 66;
       font-size: 26px;
       line-height: 1;
-      filter: drop-shadow(0 0 12px rgba(52, 211, 153, 0.95));
-      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
+      will-change: transform, opacity;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease;
     }
 
     .flying-collect {
@@ -402,17 +405,17 @@
       z-index: 68;
       width: 28px;
       height: 28px;
-      filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65));
-      transition: transform 0.46s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+      will-change: transform, opacity;
+      transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
     }
 
     @keyframes hudTargetPop {
-      0% { transform: scale(1); }
-      45% { transform: scale(1.22); }
-      100% { transform: scale(1); }
+      0% { transform: scale3d(1, 1, 1); }
+      45% { transform: scale3d(1.18, 1.18, 1); }
+      100% { transform: scale3d(1, 1, 1); }
     }
     .hud-pop {
-      animation: hudTargetPop 0.26s cubic-bezier(0.34, 1.56, 0.64, 1);
+      animation: hudTargetPop 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
     }
 
     .floating-score {
@@ -421,38 +424,39 @@
       font-weight: 800;
       font-size: 15px;
       color: #fde047;
-      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.92);
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
       z-index: 66;
-      animation: floatUp 0.78s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      will-change: transform, opacity;
+      animation: floatUp 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
     }
     @keyframes floatUp {
-      0% { transform: translate(-50%, 0) scale(0.7); opacity: 1; }
-      32% { transform: translate(-50%, -18px) scale(1.22); opacity: 1; }
-      100% { transform: translate(-50%, -48px) scale(1); opacity: 0; }
+      0% { transform: translate3d(-50%, 0, 0) scale3d(0.7, 0.7, 1); opacity: 1; }
+      32% { transform: translate3d(-50%, -18px, 0) scale3d(1.2, 1.2, 1); opacity: 1; }
+      100% { transform: translate3d(-50%, -46px, 0) scale3d(1, 1, 1); opacity: 0; }
     }
 
     @keyframes comboPopAnim {
-      0% { transform: scale(0.42) translateY(14px); opacity: 0; }
-      26% { transform: scale(1.18) translateY(-4px); opacity: 1; }
-      72% { transform: scale(1) translateY(0); opacity: 1; }
-      100% { transform: scale(0.92) translateY(-10px); opacity: 0; }
+      0% { transform: translate3d(0, 14px, 0) scale3d(0.45, 0.45, 1); opacity: 0; }
+      26% { transform: translate3d(0, -4px, 0) scale3d(1.16, 1.16, 1); opacity: 1; }
+      72% { transform: translate3d(0, 0, 0) scale3d(1, 1, 1); opacity: 1; }
+      100% { transform: translate3d(0, -10px, 0) scale3d(0.92, 0.92, 1); opacity: 0; }
     }
     .combo-pop-active {
-      animation: comboPopAnim 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+      animation: comboPopAnim 0.9s cubic-bezier(0.22, 1, 0.36, 1) forwards;
     }
 
     @keyframes movesUrgency {
-      0%, 100% { transform: scale(1); text-shadow: 0 0 0 transparent; }
-      50% { transform: scale(1.14); text-shadow: 0 0 14px rgba(251, 113, 133, 0.85); }
+      0%, 100% { transform: scale3d(1, 1, 1); }
+      50% { transform: scale3d(1.13, 1.13, 1); }
     }
     .moves-low {
       animation: movesUrgency 0.9s ease-in-out infinite;
     }
 
     @keyframes starPop {
-      0% { transform: scale(0) rotate(-35deg); opacity: 0; }
-      65% { transform: scale(1.3) rotate(8deg); opacity: 1; }
-      100% { transform: scale(1) rotate(0deg); opacity: 1; }
+      0% { transform: scale3d(0, 0, 1) rotate(-35deg); opacity: 0; }
+      65% { transform: scale3d(1.28, 1.28, 1) rotate(8deg); opacity: 1; }
+      100% { transform: scale3d(1, 1, 1) rotate(0deg); opacity: 1; }
     }
     .star-pop {
       animation: starPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) both;
@@ -465,11 +469,12 @@
       height: 14px;
       border-radius: 3px;
       z-index: 70;
+      will-change: transform, opacity;
       animation: confettiFall var(--dur, 1.6s) cubic-bezier(0.25, 0.46, 0.45, 0.94) forwards;
     }
     @keyframes confettiFall {
-      0% { transform: translate(0, 0) rotate(0deg) scale(1); opacity: 1; }
-      100% { transform: translate(var(--cx), var(--cy)) rotate(var(--cr)) scale(0.75); opacity: 0; }
+      0% { transform: translate3d(0, 0, 0) rotate(0deg) scale3d(1, 1, 1); opacity: 1; }
+      100% { transform: translate3d(var(--cx), var(--cy), 0) rotate(var(--cr)) scale3d(0.75, 0.75, 1); opacity: 0; }
     }
 
     @keyframes logoFloat {
@@ -775,7 +780,7 @@
 
         <!-- Progress Bar -->
         <div class="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden">
-          <div id="missionProgress" class="bg-gradient-to-r from-emerald-400 to-cyan-400 h-full transition-all duration-300" style="width: 0%"></div>
+          <div id="missionProgress" class="bg-gradient-to-r from-emerald-400 to-cyan-400 h-full w-full origin-left transition-transform duration-200 ease-out" style="transform: scaleX(0)"></div>
         </div>
 
         <!-- Score & Stars -->
@@ -1040,8 +1045,8 @@
     </div>
   </div>
 
-  <script src="levels.js?v=14"></script>
-  <script src="game.js?v=14"></script>
+  <script src="levels.js?v=16"></script>
+  <script src="game.js?v=16"></script>
   <script>
     if (!window.__MYGAME_V4_READY__) {
       Promise.all([

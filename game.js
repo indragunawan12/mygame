@@ -173,6 +173,7 @@ let jellyRemaining = 0;
 let boxRemaining = 0;
 let stoneRemaining = 0;
 let totalObstaclesStart = 0;
+let initialObstacles = { ice: 0, jelly: 0, box: 0, stone: 0 };
 let selectedTile = null;
 let isAnimating = false;
 let hintPair = null;
@@ -187,6 +188,10 @@ let activeBooster = null;
 let boosterSwapFirst = null;
 let lifeLossCharged = false;
 let clutchAssistUsed = false;
+
+function prefersReducedMotion() {
+  return Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+}
 
 function allocUid() {
   return nextTileUid++;
@@ -591,26 +596,29 @@ function getCellCenter(r, c) {
   };
 }
 
-function spawnParticles(r, c, colorHex, labelText = null, count = 7) {
+function spawnParticles(r, c, colorHex, labelText = null, count = 6) {
   const pos = getCellCenter(r, c);
   if (!pos) return;
 
-  for (let i = 0; i < count; i++) {
+  const frag = document.createDocumentFragment();
+  const created = [];
+  const actualCount = prefersReducedMotion() ? 0 : Math.min(count, 8);
+
+  for (let i = 0; i < actualCount; i++) {
     const p = document.createElement("div");
     p.className = "particle";
-    const size = 5 + Math.random() * 6;
-    const angle = (Math.PI * 2 * i) / count + Math.random() * 0.45;
-    const dist = 24 + Math.random() * 38;
+    const size = 5 + Math.random() * 5.5;
+    const angle = (Math.PI * 2 * i) / actualCount + Math.random() * 0.45;
+    const dist = 22 + Math.random() * 34;
     p.style.width = `${size}px`;
     p.style.height = `${size}px`;
     p.style.background = colorHex;
-    p.style.boxShadow = `0 0 8px ${colorHex}`;
     p.style.left = `${pos.x}px`;
     p.style.top = `${pos.y}px`;
     p.style.setProperty("--tx", `${Math.cos(angle) * dist}px`);
     p.style.setProperty("--ty", `${Math.sin(angle) * dist}px`);
-    document.body.appendChild(p);
-    setTimeout(() => p.remove(), 540);
+    frag.appendChild(p);
+    created.push(p);
   }
 
   if (labelText) {
@@ -619,12 +627,22 @@ function spawnParticles(r, c, colorHex, labelText = null, count = 7) {
     lbl.textContent = labelText;
     lbl.style.left = `${pos.x}px`;
     lbl.style.top = `${pos.y - 8}px`;
-    document.body.appendChild(lbl);
-    setTimeout(() => lbl.remove(), 790);
+    frag.appendChild(lbl);
+    setTimeout(() => lbl.remove(), 740);
+  }
+
+  if (frag.childNodes.length > 0) {
+    document.body.appendChild(frag);
+    if (created.length > 0) {
+      setTimeout(() => {
+        for (let i = 0; i < created.length; i++) created[i].remove();
+      }, 480);
+    }
   }
 }
 
 function spawnShockwave(r, c, colorHex = "#facc15", sizeMult = 1.4) {
+  if (prefersReducedMotion()) return;
   const pos = getCellCenter(r, c);
   if (!pos) return;
   const ring = document.createElement("div");
@@ -635,9 +653,8 @@ function spawnShockwave(r, c, colorHex = "#facc15", sizeMult = 1.4) {
   ring.style.left = `${pos.x}px`;
   ring.style.top = `${pos.y}px`;
   ring.style.borderColor = colorHex;
-  ring.style.boxShadow = `0 0 18px ${colorHex}`;
   document.body.appendChild(ring);
-  setTimeout(() => ring.remove(), 440);
+  setTimeout(() => ring.remove(), 400);
 }
 
 function spawnBeam(isHorizontal, index) {
@@ -662,7 +679,7 @@ function spawnBeam(isHorizontal, index) {
     beam.style.width = `${cellW * 0.6}px`;
   }
   document.body.appendChild(beam);
-  setTimeout(() => beam.remove(), 360);
+  setTimeout(() => beam.remove(), 320);
 }
 
 function spawnColorZapBeam(fromR, fromC, toR, toC, colorHex = "#ec4899") {
@@ -685,7 +702,7 @@ function spawnColorZapBeam(fromR, fromC, toR, toC, colorHex = "#ec4899") {
   beam.style.background = `linear-gradient(90deg, #ffffff, ${colorHex}, #ffffff)`;
   beam.style.setProperty("--ang", `${angleDeg}deg`);
   document.body.appendChild(beam);
-  setTimeout(() => beam.remove(), 360);
+  setTimeout(() => beam.remove(), 320);
 }
 
 function flyRocketToTarget(fromR, fromC, toR, toC) {
@@ -705,17 +722,23 @@ function flyRocketToTarget(fromR, fromC, toR, toC) {
   rocket.style.transform = `translate3d(0, 0, 0) rotate(${angleDeg}deg) scale(1.05)`;
   document.body.appendChild(rocket);
 
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      rocket.style.transform = `translate3d(${dx}px, ${dy}px, 0) rotate(${angleDeg}deg) scale(1.25)`;
-    });
-  });
-
-  setTimeout(() => {
-    rocket.style.opacity = "0";
+  if (rocket.animate && !prefersReducedMotion()) {
+    const anim = rocket.animate(
+      [
+        { transform: `translate3d(0, 0, 0) rotate(${angleDeg}deg) scale3d(1, 1, 1)`, opacity: 1 },
+        { transform: `translate3d(${dx}px, ${dy}px, 0) rotate(${angleDeg}deg) scale3d(1.25, 1.25, 1)`, opacity: 1, offset: 0.85 },
+        { transform: `translate3d(${dx}px, ${dy}px, 0) rotate(${angleDeg}deg) scale3d(0.7, 0.7, 1)`, opacity: 0 }
+      ],
+      { duration: 310, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+    );
+    anim.onfinish = () => {
+      spawnShockwave(toR, toC, "#34d399", 1.45);
+      rocket.remove();
+    };
+  } else {
+    rocket.remove();
     spawnShockwave(toR, toC, "#34d399", 1.45);
-    setTimeout(() => rocket.remove(), 140);
-  }, 310);
+  }
 }
 
 function flyCollectToHud(r, c, svgMarkup) {
@@ -735,30 +758,49 @@ function flyCollectToHud(r, c, svgMarkup) {
   item.innerHTML = svgMarkup;
   item.style.left = `${start.x - 14}px`;
   item.style.top = `${start.y - 14}px`;
-  item.style.transform = "translate3d(0, 0, 0) scale(1)";
   document.body.appendChild(item);
 
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      item.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(0.7)`;
-    });
-  });
+  const pulseHud = () => {
+    if (targetBox.animate && !prefersReducedMotion()) {
+      targetBox.animate(
+        [
+          { transform: "scale3d(1, 1, 1)" },
+          { transform: "scale3d(1.16, 1.16, 1)", offset: 0.45 },
+          { transform: "scale3d(1, 1, 1)" }
+        ],
+        { duration: 220, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" }
+      );
+    }
+  };
 
-  setTimeout(() => {
-    item.style.opacity = "0";
-    targetBox.classList.remove("hud-pop");
-    void targetBox.offsetWidth;
-    targetBox.classList.add("hud-pop");
-    setTimeout(() => item.remove(), 180);
-  }, 420);
+  if (item.animate && !prefersReducedMotion()) {
+    const anim = item.animate(
+      [
+        { transform: "translate3d(0, 0, 0) scale3d(1, 1, 1)", opacity: 1 },
+        { transform: `translate3d(${dx * 0.5}px, ${dy * 0.5 - 16}px, 0) scale3d(1.1, 1.1, 1)`, opacity: 1, offset: 0.45 },
+        { transform: `translate3d(${dx}px, ${dy}px, 0) scale3d(0.65, 0.65, 1)`, opacity: 0.15 }
+      ],
+      { duration: 390, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+    );
+    anim.onfinish = () => {
+      item.remove();
+      pulseHud();
+    };
+  } else {
+    item.remove();
+    pulseHud();
+  }
 }
 
 function spawnConfetti() {
+  if (prefersReducedMotion()) return;
   const colors = ["#f43f5e", "#facc15", "#34d399", "#38bdf8", "#a855f7", "#fb923c"];
   const cx = window.innerWidth / 2;
   const cy = window.innerHeight * 0.35;
+  const frag = document.createDocumentFragment();
+  const created = [];
 
-  for (let i = 0; i < 38; i++) {
+  for (let i = 0; i < 36; i++) {
     const el = document.createElement("div");
     el.className = "confetti-piece";
     const angle = Math.random() * Math.PI * 2;
@@ -770,10 +812,14 @@ function spawnConfetti() {
     el.style.setProperty("--cx", `${Math.cos(angle) * dist}px`);
     el.style.setProperty("--cy", `${fallY}px`);
     el.style.setProperty("--cr", `${Math.floor(Math.random() * 720 - 360)}deg`);
-    el.style.setProperty("--dur", `${1.2 + Math.random() * 0.8}s`);
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 2100);
+    el.style.setProperty("--dur", `${1.2 + Math.random() * 0.75}s`);
+    frag.appendChild(el);
+    created.push(el);
   }
+  document.body.appendChild(frag);
+  setTimeout(() => {
+    for (let i = 0; i < created.length; i++) created[i].remove();
+  }, 2050);
 }
 
 // ==========================================
@@ -965,7 +1011,8 @@ function saveBoardSession() {
     jellyRemaining,
     boxRemaining,
     stoneRemaining,
-    totalObstaclesStart
+    totalObstaclesStart,
+    initialObstacles
   };
   localStorage.setItem("mygame_active_board_v1", JSON.stringify(sessionData));
 }
@@ -980,6 +1027,120 @@ function resetSpriteStage() {
   tileDomMap.clear();
 }
 
+function finalizePendingBoardStateSync() {
+  if (!Array.isArray(board) || board.length !== BOARD_SIZE) return;
+  const candyCount = Math.max(3, levelConfig?.candyTypes || 5);
+  let maxUid = nextTileUid - 1;
+
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    if (!Array.isArray(board[r])) board[r] = Array(BOARD_SIZE).fill(null);
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      let cell = board[r][c];
+      if (!cell || typeof cell !== "object") {
+        board[r][c] = { type: null, special: null, uid: null, hp: 0, ice: false, jelly: false };
+        continue;
+      }
+      if (cell.type === -1) {
+        cell.ice = false;
+        cell.jelly = false;
+        cell.destroying = false;
+        continue;
+      }
+      if (cell.destroying || cell.type === null || cell.type === undefined) {
+        cell.destroying = false;
+        cell.type = null;
+        cell.special = null;
+        cell.uid = null;
+        cell.hp = 0;
+        cell.ice = false;
+        cell.jelly = false;
+        continue;
+      }
+      if (cell.special === "wrapped_armed") {
+        cell.special = "wrapped";
+      }
+      cell.justHit = false;
+      cell.spawnSpecial = false;
+      cell.spawnRow = null;
+      if (isObstacleType(cell.type)) {
+        cell.special = null;
+        if (!cell.hp || cell.hp < 1) cell.hp = 1;
+        cell.ice = cell.type === -2;
+        cell.jelly = cell.type === -3;
+      } else {
+        cell.ice = false;
+        cell.jelly = false;
+      }
+      if (typeof cell.uid === "number" && cell.uid > maxUid) {
+        maxUid = cell.uid;
+      }
+    }
+  }
+
+  nextTileUid = Math.max(nextTileUid, maxUid + 1);
+
+  const seenUids = new Set();
+  for (let c = 0; c < BOARD_SIZE; c++) {
+    const validCells = [];
+    for (let r = BOARD_SIZE - 1; r >= 0; r--) {
+      const cell = board[r][c];
+      if (cell && cell.type !== -1 && cell.type !== null) {
+        let uid = cell.uid;
+        if (!uid || seenUids.has(uid)) uid = allocUid();
+        seenUids.add(uid);
+        validCells.push({
+          uid,
+          type: cell.type,
+          hp: cell.hp || 0,
+          maxHp: cell.maxHp || 0,
+          special: cell.special || null,
+          ice: cell.type === -2,
+          jelly: cell.type === -3
+        });
+      }
+    }
+
+    let idx = 0;
+    for (let r = BOARD_SIZE - 1; r >= 0; r--) {
+      if (board[r][c]?.type === -1) continue;
+      if (idx < validCells.length) {
+        const v = validCells[idx++];
+        board[r][c] = {
+          uid: v.uid,
+          type: v.type,
+          hp: v.hp,
+          maxHp: v.maxHp,
+          special: v.special,
+          ice: v.ice,
+          jelly: v.jelly,
+          spawnSpecial: false,
+          spawnRow: null,
+          destroying: false,
+          justHit: false
+        };
+      } else {
+        const uid = allocUid();
+        seenUids.add(uid);
+        board[r][c] = {
+          uid,
+          type: Math.floor(Math.random() * candyCount),
+          special: null,
+          ice: false,
+          jelly: false,
+          hp: 0,
+          maxHp: 0,
+          spawnSpecial: false,
+          spawnRow: null,
+          destroying: false,
+          justHit: false
+        };
+      }
+    }
+  }
+
+  syncObstacleCountsFromBoard();
+}
+
 function resumeOrStartLevel() {
   const savedSession = localStorage.getItem("mygame_active_board_v1");
   if (savedSession) {
@@ -990,22 +1151,26 @@ function resumeOrStartLevel() {
         currentLevel = s.currentLevel;
         levelConfig = getLevelConfig(currentLevel);
         board = s.board;
-        for (let r = 0; r < BOARD_SIZE; r++) {
-          for (let c = 0; c < BOARD_SIZE; c++) {
-            const cell = board[r][c];
-            if (cell && cell.type !== -1 && cell.type !== null && !cell.uid) {
-              cell.uid = allocUid();
-            }
-          }
-        }
         score = s.score || 0;
         displayedScore = score;
         moves = s.moves;
         collectedCount = s.collectedCount || 0;
-        iceRemaining = s.iceRemaining || 0;
-        jellyRemaining = s.jellyRemaining || 0;
-        boxRemaining = s.boxRemaining || 0;
-        stoneRemaining = s.stoneRemaining || 0;
+
+        finalizePendingBoardStateSync();
+
+        initialObstacles = s.initialObstacles && typeof s.initialObstacles === "object"
+          ? {
+              ice: Math.max(iceRemaining, Number(s.initialObstacles.ice) || 0),
+              jelly: Math.max(jellyRemaining, Number(s.initialObstacles.jelly) || 0),
+              box: Math.max(boxRemaining, Number(s.initialObstacles.box) || 0),
+              stone: Math.max(stoneRemaining, Number(s.initialObstacles.stone) || 0)
+            }
+          : {
+              ice: Math.max(iceRemaining, Number(s.iceRemaining) || 0),
+              jelly: Math.max(jellyRemaining, Number(s.jellyRemaining) || 0),
+              box: Math.max(boxRemaining, Number(s.boxRemaining) || 0),
+              stone: Math.max(stoneRemaining, Number(s.stoneRemaining) || 0)
+            };
         totalObstaclesStart = s.totalObstaclesStart || countTotalObstaclesRemaining();
         selectedTile = null;
         hintPair = null;
@@ -1035,8 +1200,8 @@ function resumeOrStartLevel() {
             rescueWithExplosiveItems({ showToast: true });
           }
           syncBoardDOM({ instant: true });
-          saveBoardSession();
         }
+        saveBoardSession();
         scheduleHint();
         return;
       }
@@ -1119,6 +1284,11 @@ function syncToCloud(immediate = false) {
 }
 
 window.addEventListener("pagehide", () => {
+  const gameScreen = document.getElementById("gameScreen");
+  if (gameScreen && !gameScreen.classList.contains("hidden") && Array.isArray(board) && board.length === BOARD_SIZE && moves > 0 && !isLevelObjectiveMet()) {
+    finalizePendingBoardStateSync();
+    saveBoardSession();
+  }
   if (hasPendingCloudSync && playerState.username && playerState.passwordHash) {
     flushCloudSync(true);
   }
@@ -1132,11 +1302,20 @@ function syncObstacleCountsFromBoard() {
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const cell = board[r]?.[c];
-      if (!cell) continue;
-      if (cell.type === -2) ice++;
-      else if (cell.type === -3) jelly++;
-      else if (cell.type === -4) box++;
-      else if (cell.type === -5) stone++;
+      if (!cell || cell.destroying) continue;
+      if (cell.type === -2) {
+        if (!cell.hp || cell.hp < 1) cell.hp = 1;
+        ice++;
+      } else if (cell.type === -3) {
+        if (!cell.hp || cell.hp < 1) cell.hp = 1;
+        jelly++;
+      } else if (cell.type === -4) {
+        if (!cell.hp || cell.hp < 1) cell.hp = 1;
+        box++;
+      } else if (cell.type === -5) {
+        if (!cell.hp || cell.hp < 1) cell.hp = 1;
+        stone++;
+      }
     }
   }
   iceRemaining = ice;
@@ -1212,6 +1391,7 @@ async function startLevel(lvl) {
   boxRemaining = 0;
   stoneRemaining = 0;
   totalObstaclesStart = 0;
+  initialObstacles = { ice: 0, jelly: 0, box: 0, stone: 0 };
   selectedTile = null;
   hintPair = null;
   isAnimating = false;
@@ -1341,6 +1521,15 @@ async function startLevel(lvl) {
     rescueWithExplosiveItems({ showToast: false });
   }
 
+  syncObstacleCountsFromBoard();
+  initialObstacles = {
+    ice: iceRemaining,
+    jelly: jellyRemaining,
+    box: boxRemaining,
+    stone: stoneRemaining
+  };
+  totalObstaclesStart = iceRemaining + jellyRemaining + boxRemaining + stoneRemaining;
+
   resetSpriteStage();
   updateMissionUI(true);
   updateBoosterUI();
@@ -1354,10 +1543,21 @@ async function startLevel(lvl) {
 
 function triggerBoardShake() {
   const trayEl = document.getElementById("boardTray");
-  if (!trayEl) return;
-  trayEl.classList.remove("board-shake");
-  void trayEl.offsetWidth;
-  trayEl.classList.add("board-shake");
+  if (!trayEl || prefersReducedMotion()) return;
+  if (trayEl.animate) {
+    if (trayEl._shakeAnim) trayEl._shakeAnim.cancel();
+    trayEl._shakeAnim = trayEl.animate(
+      [
+        { transform: "translate3d(0, 0, 0)" },
+        { transform: "translate3d(-4px, 3px, 0)", offset: 0.18 },
+        { transform: "translate3d(4px, -3px, 0)", offset: 0.38 },
+        { transform: "translate3d(-3px, -2px, 0)", offset: 0.58 },
+        { transform: "translate3d(3px, 2px, 0)", offset: 0.78 },
+        { transform: "translate3d(0, 0, 0)" }
+      ],
+      { duration: 240, easing: "ease-out" }
+    );
+  }
 }
 
 function renderBoardSockets() {
@@ -1452,88 +1652,149 @@ function createTileSprite(cell, r, c) {
   return el;
 }
 
-function triggerLandingBounce(el, delayMs) {
-  setTimeout(() => {
-    if (!el || !el.isConnected) return;
-    el.classList.remove("tile-land-bounce");
-    void el.offsetWidth;
-    el.classList.add("tile-land-bounce");
-    setTimeout(() => el.classList.remove("tile-land-bounce"), 240);
-  }, delayMs);
+function playInnerPulse(el, keyframes, options) {
+  if (!el || prefersReducedMotion()) return;
+  const inner = el.querySelector(".tile-inner");
+  if (!inner || !inner.animate) return;
+  try {
+    if (inner._pulseAnim) inner._pulseAnim.cancel();
+    inner._pulseAnim = inner.animate(keyframes, options);
+    inner._pulseAnim.onfinish = () => {
+      inner._pulseAnim = null;
+    };
+    inner._pulseAnim.oncancel = () => {
+      inner._pulseAnim = null;
+    };
+  } catch (e) {}
 }
 
-function syncBoardDOM({ instant = false, swapMode = false, gravityMode = false, shuffleMode = false } = {}) {
+function triggerLandingBounce(el, delayMs) {
+  playInnerPulse(
+    el,
+    [
+      { transform: "scale3d(0.95, 1.07, 1)" },
+      { transform: "scale3d(1.09, 0.9, 1)", offset: 0.45 },
+      { transform: "scale3d(0.97, 1.03, 1)", offset: 0.75 },
+      { transform: "scale3d(1, 1, 1)" }
+    ],
+    {
+      duration: 195,
+      delay: Math.max(0, delayMs),
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)"
+    }
+  );
+}
+
+function playMoveAnim(el, fromTransform, toTransform, duration, easing, delay = 0) {
+  if (!el) return;
+  if (el._moveAnim) {
+    el._moveAnim.cancel();
+    el._moveAnim = null;
+  }
+  if (!el.animate || prefersReducedMotion() || fromTransform === toTransform) return;
+  try {
+    const anim = el.animate(
+      [{ transform: fromTransform }, { transform: toTransform }],
+      { duration, delay, easing, fill: "backwards" }
+    );
+    el._moveAnim = anim;
+    anim.onfinish = () => {
+      if (el._moveAnim === anim) el._moveAnim = null;
+    };
+    anim.oncancel = () => {
+      if (el._moveAnim === anim) el._moveAnim = null;
+    };
+  } catch (e) {}
+}
+
+function syncBoardDOM({ instant = false, swapMode = false, gravityMode = false, shuffleMode = false, dragOverrides = null } = {}) {
   const boardEl = document.getElementById("board");
   if (!boardEl) return;
+  const canAnimate = !instant && !prefersReducedMotion() && boardEl.clientWidth > 0;
   const activeUids = new Set();
-  const newlyAdded = [];
-  const toReflowMove = [];
+  const frag = document.createDocumentFragment();
 
   for (let r = 0; r < BOARD_SIZE; r++) {
     for (let c = 0; c < BOARD_SIZE; c++) {
       const cell = board[r]?.[c];
       if (!cell || cell.type === -1 || cell.type === null) continue;
-      if (!cell.uid) cell.uid = allocUid();
+      if (!cell.uid || activeUids.has(cell.uid)) {
+        cell.uid = allocUid();
+      }
+      if (isObstacleType(cell.type) && (!cell.hp || cell.hp < 1) && !cell.destroying) {
+        cell.hp = 1;
+      }
 
       activeUids.add(cell.uid);
       let el = tileDomMap.get(cell.uid);
       const targetPctX = c * 100;
       const targetPctY = r * 100;
+      const toTransform = `translate3d(${targetPctX}%, ${targetPctY}%, 0)`;
 
       if (!el) {
         el = createTileSprite(cell, r, c);
         tileDomMap.set(cell.uid, el);
+        el.style.transition = "none";
+        el.style.transform = toTransform;
+        frag.appendChild(el);
 
-        if (!instant && cell.spawnRow !== undefined && cell.spawnRow !== null) {
+        if (canAnimate && cell.spawnRow !== undefined && cell.spawnRow !== null) {
           const startPctY = cell.spawnRow * 100;
-          el.style.transition = "none";
-          el.style.transform = `translate3d(${targetPctX}%, ${startPctY}%, 0)`;
-          boardEl.appendChild(el);
-          newlyAdded.push({ el, c, targetPctX, targetPctY, dropDist: r - cell.spawnRow });
-        } else {
-          el.style.transition = "none";
-          el.style.transform = `translate3d(${targetPctX}%, ${targetPctY}%, 0)`;
-          boardEl.appendChild(el);
+          const dropDist = Math.max(1, r - cell.spawnRow);
+          const dur = Math.min(410, 190 + dropDist * 28);
+          const delay = c * 12;
+          playMoveAnim(
+            el,
+            `translate3d(${targetPctX}%, ${startPctY}%, 0)`,
+            toTransform,
+            dur,
+            "cubic-bezier(0.22, 1.04, 0.36, 1)",
+            delay
+          );
+          triggerLandingBounce(el, dur + delay - 24);
         }
         cell.spawnRow = null;
       } else {
         el.dataset.r = String(r);
         el.dataset.c = String(c);
+        el.style.opacity = "";
+        el.style.zIndex = "";
+        el.style.transition = "none";
 
         if (el.dataset.sig !== getVisualSignature(cell)) {
           populateSpriteContent(el, cell);
         }
 
         const prevR = Number(el.dataset.prevR ?? r);
-        const dropDist = Math.max(0, r - prevR);
+        const prevC = Number(el.dataset.prevC ?? c);
+        const fromTransform =
+          dragOverrides?.get(cell.uid) || `translate3d(${prevC * 100}%, ${prevR * 100}%, 0)`;
 
-        if (instant) {
-          el.style.transition = "none";
-          el.style.transform = `translate3d(${targetPctX}%, ${targetPctY}%, 0)`;
+        el.style.transform = toTransform;
+
+        if (!canAnimate) {
+          if (el._moveAnim) {
+            el._moveAnim.cancel();
+            el._moveAnim = null;
+          }
         } else if (swapMode) {
-          if (el.style.transition === "none" || el.style.transition.startsWith("none")) {
-            toReflowMove.push({
-              el,
-              transition: "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)",
-              transform: `translate3d(${targetPctX}%, ${targetPctY}%, 0)`
-            });
-          } else {
-            el.style.transition = "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
-            el.style.transform = `translate3d(${targetPctX}%, ${targetPctY}%, 0)`;
+          if (prevR !== r || prevC !== c || dragOverrides?.has(cell.uid)) {
+            playMoveAnim(el, fromTransform, toTransform, 175, "cubic-bezier(0.2, 1.04, 0.32, 1)");
           }
         } else if (shuffleMode) {
-          el.style.transition = "transform 420ms cubic-bezier(0.34, 1.22, 0.64, 1)";
-          el.style.transform = `translate3d(${targetPctX}%, ${targetPctY}%, 0)`;
-        } else if (gravityMode && dropDist > 0) {
-          const dur = Math.min(440, 210 + dropDist * 38);
-          const delay = c * 14;
-          el.style.transition = `transform ${dur}ms cubic-bezier(0.22, 1.08, 0.36, 1) ${delay}ms`;
-          el.style.transform = `translate3d(${targetPctX}%, ${targetPctY}%, 0)`;
-          triggerLandingBounce(el, dur + delay - 20);
-        } else {
-          el.style.transition = "transform 185ms cubic-bezier(0.22, 1, 0.36, 1)";
-          el.style.transform = `translate3d(${targetPctX}%, ${targetPctY}%, 0)`;
+          if (prevR !== r || prevC !== c) {
+            playMoveAnim(el, fromTransform, toTransform, 380, "cubic-bezier(0.34, 1.18, 0.64, 1)");
+          }
+        } else if (gravityMode && r > prevR) {
+          const dropDist = r - prevR;
+          const dur = Math.min(390, 180 + dropDist * 30);
+          const delay = c * 12;
+          playMoveAnim(el, fromTransform, toTransform, dur, "cubic-bezier(0.22, 1.04, 0.36, 1)", delay);
+          triggerLandingBounce(el, dur + delay - 24);
+        } else if (prevR !== r || prevC !== c) {
+          playMoveAnim(el, fromTransform, toTransform, 175, "cubic-bezier(0.22, 1, 0.36, 1)");
         }
+        cell.spawnRow = null;
       }
 
       el.dataset.prevR = String(r);
@@ -1544,44 +1805,44 @@ function syncBoardDOM({ instant = false, swapMode = false, gravityMode = false, 
       el.classList.toggle("tile-destroying", Boolean(cell.destroying));
 
       if (cell.spawnSpecial) {
-        el.classList.remove("tile-spawn-special");
-        void el.offsetWidth;
-        el.classList.add("tile-spawn-special");
+        if (canAnimate) {
+          playInnerPulse(
+            el,
+            [
+              { transform: "scale3d(0.2, 0.2, 1) rotate(-28deg)", opacity: 0 },
+              { transform: "scale3d(1.24, 1.24, 1) rotate(6deg)", opacity: 1, offset: 0.62 },
+              { transform: "scale3d(1, 1, 1) rotate(0deg)", opacity: 1 }
+            ],
+            { duration: 300, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" }
+          );
+        }
         cell.spawnSpecial = false;
       }
       if (cell.justHit) {
-        el.classList.remove("tile-hit-crack");
-        void el.offsetWidth;
-        el.classList.add("tile-hit-crack");
+        if (canAnimate) {
+          playInnerPulse(
+            el,
+            [
+              { transform: "scale3d(1, 1, 1)" },
+              { transform: "scale3d(1.16, 1.16, 1) rotate(-5deg)", offset: 0.35 },
+              { transform: "scale3d(0.92, 0.92, 1) rotate(4deg)", offset: 0.7 },
+              { transform: "scale3d(1, 1, 1) rotate(0deg)" }
+            ],
+            { duration: 240, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" }
+          );
+        }
         cell.justHit = false;
       }
     }
   }
 
-  if (toReflowMove.length > 0) {
-    void boardEl.offsetHeight;
-    toReflowMove.forEach(({ el, transition, transform }) => {
-      el.style.transition = transition;
-      el.style.transform = transform;
-    });
-  }
-
-  if (newlyAdded.length > 0) {
-    requestAnimationFrame(() => {
-      void boardEl.offsetHeight;
-      newlyAdded.forEach(({ el, c, targetPctX, targetPctY, dropDist }) => {
-        if (!el.isConnected) return;
-        const dur = Math.min(460, 220 + Math.max(1, dropDist) * 34);
-        const delay = c * 14;
-        el.style.transition = `transform ${dur}ms cubic-bezier(0.22, 1.08, 0.36, 1) ${delay}ms`;
-        el.style.transform = `translate3d(${targetPctX}%, ${targetPctY}%, 0)`;
-        triggerLandingBounce(el, dur + delay - 20);
-      });
-    });
+  if (frag.childNodes.length > 0) {
+    boardEl.appendChild(frag);
   }
 
   for (const [uid, el] of tileDomMap.entries()) {
     if (!activeUids.has(uid)) {
+      if (el._moveAnim) el._moveAnim.cancel();
       el.remove();
       tileDomMap.delete(uid);
     }
@@ -1704,9 +1965,12 @@ function handlePointerDown(e, r, c, tileEl) {
   activeDrag = { r, c, pointerId: e.pointerId, tileEl };
 
   if (tileEl) {
+    if (tileEl._moveAnim) {
+      tileEl._moveAnim.cancel();
+      tileEl._moveAnim = null;
+    }
     tileEl.style.zIndex = "30";
-    tileEl.style.transition = "transform 0.06s ease-out";
-    tileEl.style.transform = `translate3d(${basePctX}%, ${basePctY}%, 0) scale(1.08)`;
+    tileEl.style.transform = `translate3d(${basePctX}%, ${basePctY}%, 0) scale3d(1.07, 1.07, 1)`;
   }
 
   if (e.currentTarget && e.currentTarget.setPointerCapture) {
@@ -1715,71 +1979,166 @@ function handlePointerDown(e, r, c, tileEl) {
     } catch (err) {}
   }
 
+  let dragRafId = null;
+  let lastDx = 0;
+  let lastDy = 0;
+  let maxDragDist = 0;
+  let previewPartner = null;
+  let currentTileTransform = `translate3d(${basePctX}%, ${basePctY}%, 0)`;
+  let currentPartnerTransform = null;
+
+  const resetPartnerPreview = () => {
+    if (previewPartner && previewPartner.el) {
+      const p = previewPartner;
+      p.el.style.zIndex = "";
+      playMoveAnim(
+        p.el,
+        p.el.style.transform,
+        `translate3d(${p.c * 100}%, ${p.r * 100}%, 0)`,
+        140,
+        "cubic-bezier(0.22, 1, 0.36, 1)"
+      );
+      p.el.style.transform = `translate3d(${p.c * 100}%, ${p.r * 100}%, 0)`;
+    }
+    previewPartner = null;
+    currentPartnerTransform = null;
+  };
+
   const resetDragTile = () => {
+    resetPartnerPreview();
     if (tileEl) {
+      const fromT = tileEl.style.transform;
+      const toT = `translate3d(${basePctX}%, ${basePctY}%, 0)`;
       tileEl.style.zIndex = "";
-      tileEl.style.transition = "transform 150ms cubic-bezier(0.22, 1, 0.36, 1)";
-      tileEl.style.transform = `translate3d(${basePctX}%, ${basePctY}%, 0)`;
+      tileEl.style.transform = toT;
+      playMoveAnim(tileEl, fromT, toT, 145, "cubic-bezier(0.22, 1, 0.36, 1)");
+    }
+  };
+
+  const applyDragFrame = () => {
+    dragRafId = null;
+    if (!activeDrag || !tileEl) return;
+
+    const dx = lastDx;
+    const dy = lastDy;
+    const isHoriz = Math.abs(dx) >= Math.abs(dy);
+    const axisDelta = isHoriz ? dx : dy;
+    const dir = axisDelta > 0 ? 1 : axisDelta < 0 ? -1 : 0;
+    const nR = r + (!isHoriz ? dir : 0);
+    const nC = c + (isHoriz ? dir : 0);
+    const canSlidePartner = dir !== 0 && isSwappableCell(nR, nC);
+    const clamped = Math.max(-cellSize * 0.48, Math.min(cellSize * 0.48, axisDelta * 0.85));
+
+    if (isHoriz) {
+      currentTileTransform = `translate3d(calc(${basePctX}% + ${clamped}px), ${basePctY}%, 0) scale3d(1.09, 1.09, 1)`;
+    } else {
+      currentTileTransform = `translate3d(${basePctX}%, calc(${basePctY}% + ${clamped}px), 0) scale3d(1.09, 1.09, 1)`;
+    }
+    tileEl.style.transform = currentTileTransform;
+
+    if (canSlidePartner) {
+      const partnerUid = board[nR]?.[nC]?.uid;
+      const partnerEl = partnerUid ? tileDomMap.get(partnerUid) : null;
+      if (previewPartner && previewPartner.el !== partnerEl) {
+        resetPartnerPreview();
+      }
+      if (partnerEl) {
+        if (partnerEl._moveAnim) {
+          partnerEl._moveAnim.cancel();
+          partnerEl._moveAnim = null;
+        }
+        previewPartner = { r: nR, c: nC, uid: partnerUid, el: partnerEl };
+        partnerEl.style.zIndex = "24";
+        const pBaseX = nC * 100;
+        const pBaseY = nR * 100;
+        const counterShift = -clamped * 0.55;
+        currentPartnerTransform = isHoriz
+          ? `translate3d(calc(${pBaseX}% + ${counterShift}px), ${pBaseY}%, 0) scale3d(0.96, 0.96, 1)`
+          : `translate3d(${pBaseX}%, calc(${pBaseY}% + ${counterShift}px), 0) scale3d(0.96, 0.96, 1)`;
+        partnerEl.style.transform = currentPartnerTransform;
+      }
+    } else if (previewPartner) {
+      resetPartnerPreview();
     }
   };
 
   const onPointerMove = (moveEvent) => {
     if (!activeDrag) return;
-    const dx = moveEvent.clientX - startX;
-    const dy = moveEvent.clientY - startY;
+    lastDx = moveEvent.clientX - startX;
+    lastDy = moveEvent.clientY - startY;
+    maxDragDist = Math.max(maxDragDist, Math.hypot(lastDx, lastDy));
 
-    if (tileEl) {
-      tileEl.style.transition = "none";
-      if (Math.abs(dx) > Math.abs(dy)) {
-        const clampedX = Math.max(-cellSize * 0.45, Math.min(cellSize * 0.45, dx * 0.78));
-        tileEl.style.transform = `translate3d(calc(${basePctX}% + ${clampedX}px), ${basePctY}%, 0) scale(1.1)`;
-      } else {
-        const clampedY = Math.max(-cellSize * 0.45, Math.min(cellSize * 0.45, dy * 0.78));
-        tileEl.style.transform = `translate3d(${basePctX}%, calc(${basePctY}% + ${clampedY}px), 0) scale(1.1)`;
-      }
-    }
-
-    const threshold = Math.max(16, cellSize * 0.36);
-    if (Math.abs(dx) > threshold || Math.abs(dy) > threshold) {
+    const threshold = Math.max(15, cellSize * 0.34);
+    if (Math.abs(lastDx) > threshold || Math.abs(lastDy) > threshold) {
       const originR = activeDrag.r;
       const originC = activeDrag.c;
       let targetR = originR;
       let targetC = originC;
 
-      if (Math.abs(dx) > Math.abs(dy)) {
-        targetC += dx > 0 ? 1 : -1;
+      if (Math.abs(lastDx) > Math.abs(lastDy)) {
+        targetC += lastDx > 0 ? 1 : -1;
       } else {
-        targetR += dy > 0 ? 1 : -1;
+        targetR += lastDy > 0 ? 1 : -1;
+      }
+
+      const dragOverrides = new Map();
+      const originUid = board[originR]?.[originC]?.uid;
+      if (originUid) dragOverrides.set(originUid, currentTileTransform);
+      if (previewPartner && previewPartner.r === targetR && previewPartner.c === targetC && currentPartnerTransform) {
+        dragOverrides.set(previewPartner.uid, currentPartnerTransform);
       }
 
       cleanup(false);
       if (isSwappableCell(originR, originC) && isSwappableCell(targetR, targetC)) {
         selectedTile = null;
-        attemptSwap(originR, originC, targetR, targetC);
+        attemptSwap(originR, originC, targetR, targetC, dragOverrides);
       } else {
         resetDragTile();
         if (tileEl) {
-          tileEl.classList.remove("tile-invalid");
-          void tileEl.offsetWidth;
-          tileEl.classList.add("tile-invalid");
+          playInnerPulse(
+            tileEl,
+            [
+              { transform: "translate3d(0,0,0)" },
+              { transform: "translate3d(-6px,0,0) rotate(-5deg)", offset: 0.2 },
+              { transform: "translate3d(6px,0,0) rotate(5deg)", offset: 0.45 },
+              { transform: "translate3d(-4px,0,0) rotate(-3deg)", offset: 0.7 },
+              { transform: "translate3d(0,0,0)" }
+            ],
+            { duration: 240, easing: "ease-out" }
+          );
           playInvalidSwapSound();
         }
       }
+      return;
+    }
+
+    if (!dragRafId) {
+      dragRafId = requestAnimationFrame(applyDragFrame);
     }
   };
 
   const onPointerUp = () => {
     if (activeDrag) {
       const { r: tapR, c: tapC } = activeDrag;
+      const isTap = maxDragDist < 10;
       cleanup(true);
-      handleTileClick(tapR, tapC);
+      if (isTap) handleTileClick(tapR, tapC);
     }
   };
 
   const cleanup = (shouldReset = true) => {
     activeDrag = null;
-    if (shouldReset) resetDragTile();
-    else if (tileEl) tileEl.style.zIndex = "";
+    if (dragRafId) {
+      cancelAnimationFrame(dragRafId);
+      dragRafId = null;
+    }
+    if (shouldReset) {
+      resetDragTile();
+    } else {
+      if (tileEl) tileEl.style.zIndex = "";
+      if (previewPartner && previewPartner.el) previewPartner.el.style.zIndex = "";
+      previewPartner = null;
+    }
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     window.removeEventListener("pointercancel", onCancel);
@@ -1862,7 +2221,7 @@ function swapData(r1, c1, r2, c2) {
   board[r2][c2].uid = tempUid;
 }
 
-async function attemptSwap(r1, c1, r2, c2) {
+async function attemptSwap(r1, c1, r2, c2, dragOverrides = null) {
   const runId = activeRunId;
   isAnimating = true;
   clearHint();
@@ -1879,19 +2238,33 @@ async function attemptSwap(r1, c1, r2, c2) {
   const elTop = tileDomMap.get(movedUid);
   const elBottom = tileDomMap.get(partnerUid);
   if (elTop) {
-    elTop.classList.remove("tile-swap-top", "tile-swap-bottom");
-    void elTop.offsetWidth;
     elTop.classList.add("tile-swap-top");
+    playInnerPulse(
+      elTop,
+      [
+        { transform: "scale3d(1.06, 1.06, 1)" },
+        { transform: "scale3d(1.2, 1.2, 1)", offset: 0.5 },
+        { transform: "scale3d(1, 1, 1)" }
+      ],
+      { duration: 175, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+    );
   }
   if (elBottom) {
-    elBottom.classList.remove("tile-swap-top", "tile-swap-bottom");
-    void elBottom.offsetWidth;
     elBottom.classList.add("tile-swap-bottom");
+    playInnerPulse(
+      elBottom,
+      [
+        { transform: "scale3d(1, 1, 1)", opacity: 1 },
+        { transform: "scale3d(0.86, 0.86, 1)", opacity: 0.88, offset: 0.5 },
+        { transform: "scale3d(1, 1, 1)", opacity: 1 }
+      ],
+      { duration: 175, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+    );
   }
 
   spawnParticles((r1 + r2) / 2, (c1 + c2) / 2, "#ffffff", null, 4);
-  syncBoardDOM({ swapMode: true });
-  await sleep(210);
+  syncBoardDOM({ swapMode: true, dragOverrides });
+  await sleep(180);
   if (elTop) elTop.classList.remove("tile-swap-top");
   if (elBottom) elBottom.classList.remove("tile-swap-bottom");
   if (runId !== activeRunId) return;
@@ -1919,7 +2292,7 @@ async function attemptSwap(r1, c1, r2, c2) {
     if (elTop) elTop.classList.add("tile-swap-top");
     if (elBottom) elBottom.classList.add("tile-swap-bottom");
     syncBoardDOM({ swapMode: true });
-    await sleep(205);
+    await sleep(175);
     if (elTop) elTop.classList.remove("tile-swap-top");
     if (elBottom) elBottom.classList.remove("tile-swap-bottom");
     if (runId !== activeRunId) return;
@@ -1927,14 +2300,19 @@ async function attemptSwap(r1, c1, r2, c2) {
     const backEl1 = tileDomMap.get(board[r1][c1]?.uid);
     const backEl2 = tileDomMap.get(board[r2][c2]?.uid);
     [backEl1, backEl2].forEach((el) => {
-      if (el) {
-        el.classList.remove("tile-invalid");
-        void el.offsetWidth;
-        el.classList.add("tile-invalid");
-      }
+      playInnerPulse(
+        el,
+        [
+          { transform: "translate3d(0,0,0)" },
+          { transform: "translate3d(-5px,0,0) rotate(-4deg)", offset: 0.25 },
+          { transform: "translate3d(5px,0,0) rotate(4deg)", offset: 0.55 },
+          { transform: "translate3d(0,0,0)" }
+        ],
+        { duration: 190, easing: "ease-out" }
+      );
     });
 
-    await sleep(210);
+    await sleep(170);
     if (runId !== activeRunId) return;
     isAnimating = false;
     scheduleHint();
@@ -2011,6 +2389,9 @@ async function finishTurn(runId) {
     }
   }
 
+  finalizePendingBoardStateSync();
+  syncBoardDOM({ instant: false });
+  updateMissionUI();
   isAnimating = false;
   saveBoardSession();
   await checkGameState(runId);
@@ -2128,11 +2509,27 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
       playRocketSound();
       const targets = pickSmartTargets(1, toDestroy);
       targets.forEach((t) => {
-        board[t.r][t.c].special = otherSp;
         flyRocketToTarget(r2, c2, t.r, t.c);
         addCoord(t.r, t.c);
+        const targetCell = board[t.r]?.[t.c];
+        if (targetCell && isObstacleType(targetCell.type)) {
+          if (otherSp === "striped_h") {
+            spawnBeam(true, t.r);
+            for (let i = 0; i < BOARD_SIZE; i++) addCoord(t.r, i);
+          } else if (otherSp === "striped_v") {
+            spawnBeam(false, t.c);
+            for (let i = 0; i < BOARD_SIZE; i++) addCoord(i, t.c);
+          } else if (otherSp === "wrapped") {
+            spawnShockwave(t.r, t.c, "#facc15", 2.2);
+            for (let dr = -1; dr <= 1; dr++) {
+              for (let dc = -1; dc <= 1; dc++) addCoord(t.r + dr, t.c + dc);
+            }
+          }
+        } else if (targetCell) {
+          targetCell.special = otherSp;
+        }
       });
-      await sleep(250);
+      await sleep(230);
       if (runId !== activeRunId) return true;
     }
   } else {
@@ -2321,6 +2718,27 @@ function pickPivotCell(cells) {
   return cells[Math.floor(cells.length / 2)];
 }
 
+function pickBestColorOnBoard() {
+  const counts = {};
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const t = board[r]?.[c]?.type;
+      if (typeof t === "number" && t >= 0) {
+        counts[t] = (counts[t] || 0) + 1;
+      }
+    }
+  }
+  let bestColor = Math.floor(Math.random() * (levelConfig?.candyTypes || 5));
+  let bestCount = -1;
+  Object.entries(counts).forEach(([k, v]) => {
+    if (v > bestCount) {
+      bestCount = v;
+      bestColor = Number(k);
+    }
+  });
+  return bestColor;
+}
+
 async function destroySetWithChainReaction(coordSet, combo, runId) {
   let queue = Array.from(coordSet);
   let processed = new Set();
@@ -2337,7 +2755,7 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
 
     const [r, c] = key.split(",").map(Number);
     const cell = board[r]?.[c];
-    if (!cell || cell.type === -1 || cell.type === null) continue;
+    if (!cell || cell.type === -1 || cell.type === null || cell.destroying) continue;
 
     if (cell.special === "striped_h") {
       hadLaser = true;
@@ -2366,7 +2784,7 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
       });
     } else if (cell.special === "bomb") {
       hadColorBomb = true;
-      const randColor = Math.floor(Math.random() * levelConfig.candyTypes);
+      const randColor = pickBestColorOnBoard();
       const beamColor = PARTICLE_COLORS[randColor] || "#ec4899";
       spawnShockwave(r, c, "#ec4899", 2.0);
       for (let rr = 0; rr < BOARD_SIZE; rr++) {
@@ -2390,7 +2808,7 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
       [r, c + 1]
     ];
     neighbors.forEach(([nr, nc]) => {
-      if (isValidCell(nr, nc) && isObstacleType(board[nr][nc].type)) {
+      if (isValidCell(nr, nc) && isObstacleType(board[nr][nc].type) && !board[nr][nc].destroying) {
         processed.add(`${nr},${nc}`);
       }
     });
@@ -2412,7 +2830,7 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
   processed.forEach((key) => {
     const [r, c] = key.split(",").map(Number);
     const cell = board[r][c];
-    if (!cell || cell.type === -1 || cell.type === null) return;
+    if (!cell || cell.type === -1 || cell.type === null || cell.destroying) return;
 
     const pts = 35 * combo;
 
@@ -2420,21 +2838,17 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
       hadObstacleHit = true;
       const def = OBSTACLE_DEFS[String(cell.type)];
       cell.hp = (cell.hp || 1) - 1;
-      spawnParticles(r, c, def.color, cell.hp > 0 ? "RETAK!" : `+${def.points}`, 8);
+      spawnParticles(r, c, def.color, cell.hp > 0 ? "RETAK!" : `+${def.points}`, 7);
 
       if (cell.hp > 0) {
         cell.justHit = true;
         score += 25;
       } else {
         const obsSvg = buildObstacleSvg(cell.type, 1);
-        if (cell.type === -2) iceRemaining = Math.max(0, iceRemaining - 1);
-        else if (cell.type === -3) jellyRemaining = Math.max(0, jellyRemaining - 1);
-        else if (cell.type === -4) boxRemaining = Math.max(0, boxRemaining - 1);
-        else if (cell.type === -5) stoneRemaining = Math.max(0, stoneRemaining - 1);
-
         flyCollectToHud(r, c, obsSvg);
         cell.ice = false;
         cell.jelly = false;
+        cell.special = null;
         cell.destroying = true;
         score += def.points;
       }
@@ -2450,7 +2864,7 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
     if (!labelAnchor) labelAnchor = { r, c, color };
 
     const wasWrapped = cell.special === "wrapped";
-    spawnParticles(r, c, color, null, 7);
+    spawnParticles(r, c, color, null, 6);
 
     if (wasWrapped) {
       cell.special = "wrapped_armed";
@@ -2470,7 +2884,7 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
 
   updateMissionUI();
   syncBoardDOM();
-  await sleep(240);
+  await sleep(215);
   if (runId !== activeRunId) return;
 
   processed.forEach((key) => {
@@ -2491,7 +2905,7 @@ async function processMatchesCascade(matchData, combo, runId) {
   lastSwapCoords = null;
 
   // Jika membentuk item spesial (4 sebaris / L / T / 5 sebaris / 2x2), tarik item cocok masuk ke titik spawn!
-  if (matchData.specialSpawns.length > 0) {
+  if (matchData.specialSpawns.length > 0 && !prefersReducedMotion()) {
     const pivot = matchData.specialSpawns[0];
     const pxPct = pivot.c * 100;
     const pyPct = pivot.r * 100;
@@ -2500,14 +2914,18 @@ async function processMatchesCascade(matchData, combo, runId) {
       const cell = board[m.r]?.[m.c];
       if (!cell || cell.special || !cell.uid) return;
       const el = tileDomMap.get(cell.uid);
-      if (el) {
+      if (el && el.animate) {
         el.style.zIndex = "22";
-        el.style.transition = "transform 135ms cubic-bezier(0.3, 0, 0.8, 0.5), opacity 135ms ease";
-        el.style.transform = `translate3d(${pxPct}%, ${pyPct}%, 0) scale(0.42)`;
-        el.style.opacity = "0.35";
+        el.animate(
+          [
+            { transform: el.style.transform, opacity: 1 },
+            { transform: `translate3d(${pxPct}%, ${pyPct}%, 0) scale3d(0.42, 0.42, 1)`, opacity: 0.35 }
+          ],
+          { duration: 120, easing: "cubic-bezier(0.3, 0, 0.8, 0.5)", fill: "forwards" }
+        );
       }
     });
-    await sleep(130);
+    await sleep(115);
     if (runId !== activeRunId) return;
   }
 
@@ -2523,6 +2941,7 @@ async function processMatchesCascade(matchData, combo, runId) {
         board[sp.r][sp.c].type = sp.type;
         board[sp.r][sp.c].special = sp.special;
         board[sp.r][sp.c].spawnSpecial = true;
+        board[sp.r][sp.c].destroying = false;
         board[sp.r][sp.c].hp = 0;
         board[sp.r][sp.c].ice = false;
         board[sp.r][sp.c].jelly = false;
@@ -2530,7 +2949,7 @@ async function processMatchesCascade(matchData, combo, runId) {
       }
     });
     syncBoardDOM();
-    await sleep(170);
+    await sleep(155);
     if (runId !== activeRunId) return;
   }
 
@@ -2544,7 +2963,7 @@ async function applyGravityAndCascade(nextCombo, runId) {
   for (let c = 0; c < BOARD_SIZE; c++) {
     let validCells = [];
     for (let r = BOARD_SIZE - 1; r >= 0; r--) {
-      if (board[r][c].type !== -1 && board[r][c].type !== null) {
+      if (board[r][c].type !== -1 && board[r][c].type !== null && !board[r][c].destroying) {
         validCells.push({
           fromRow: r,
           uid: board[r][c].uid || allocUid(),
@@ -2559,7 +2978,6 @@ async function applyGravityAndCascade(nextCombo, runId) {
       }
     }
 
-    // Hitung jumlah kotak baru yang muncul di kolom ini agar bisa ditempatkan di atas papan
     let emptySlotsInCol = 0;
     for (let r = BOARD_SIZE - 1; r >= 0; r--) {
       if (board[r][c].type !== -1) emptySlotsInCol++;
@@ -2581,11 +2999,12 @@ async function applyGravityAndCascade(nextCombo, runId) {
         board[r][c].spawnSpecial = validCells[idx].spawnSpecial;
         board[r][c].ice = validCells[idx].ice;
         board[r][c].jelly = validCells[idx].jelly;
+        board[r][c].destroying = false;
         board[r][c].spawnRow = null;
         idx++;
       } else {
         spawnIdx++;
-        const spawnRow = -(spawnIdx);
+        const spawnRow = -newCount + (newCount - spawnIdx) - 0.5;
         const dropDist = r - spawnRow;
         if (dropDist > maxDropDistance) maxDropDistance = dropDist;
         board[r][c].uid = allocUid();
@@ -2598,17 +3017,18 @@ async function applyGravityAndCascade(nextCombo, runId) {
           : Math.floor(Math.random() * levelConfig.candyTypes);
         board[r][c].special = rollNaturalSpecial(0.085);
         board[r][c].spawnSpecial = false;
+        board[r][c].destroying = false;
         board[r][c].hp = 0;
         board[r][c].maxHp = 0;
         board[r][c].ice = false;
         board[r][c].jelly = false;
-        board[r][c].spawnRow = -newCount + (newCount - spawnIdx) - 0.5;
+        board[r][c].spawnRow = spawnRow;
       }
     }
   }
 
   syncBoardDOM({ gravityMode: true });
-  const waitMs = Math.min(480, 230 + maxDropDistance * 34);
+  const waitMs = Math.min(430, 200 + maxDropDistance * 30);
   await sleep(waitMs);
   if (runId !== activeRunId) return;
 
@@ -2622,7 +3042,7 @@ async function applyGravityAndCascade(nextCombo, runId) {
   }
 
   if (secondBlastSet.size > 0) {
-    await sleep(130);
+    await sleep(110);
     if (runId !== activeRunId) return;
     await destroySetWithChainReaction(secondBlastSet, nextCombo, runId);
     if (runId !== activeRunId) return;
@@ -3089,23 +3509,32 @@ function animateScoreDisplay(instant = false) {
   const scoreEl = document.getElementById("currentScore");
   if (!scoreEl) return;
 
-  if (instant) {
+  if (instant || prefersReducedMotion()) {
     if (scoreAnimFrame) cancelAnimationFrame(scoreAnimFrame);
+    scoreAnimFrame = null;
     displayedScore = score;
     scoreEl.textContent = score.toLocaleString("id-ID");
     return;
   }
 
   if (scoreAnimFrame) cancelAnimationFrame(scoreAnimFrame);
-  const step = () => {
+  let lastTs = performance.now();
+  const step = (now) => {
+    const dt = Math.min(0.05, Math.max(0.004, (now - lastTs) / 1000));
+    lastTs = now;
     const diff = score - displayedScore;
-    if (Math.abs(diff) <= 3) {
+    if (Math.abs(diff) < 2) {
       displayedScore = score;
       scoreEl.textContent = displayedScore.toLocaleString("id-ID");
       scoreAnimFrame = null;
       return;
     }
-    displayedScore += Math.ceil(diff * 0.25);
+    const alpha = 1 - Math.exp(-15 * dt);
+    const delta = diff * alpha;
+    displayedScore += diff > 0 ? Math.max(1, Math.round(delta)) : Math.min(-1, Math.round(delta));
+    if ((diff > 0 && displayedScore > score) || (diff < 0 && displayedScore < score)) {
+      displayedScore = score;
+    }
     scoreEl.textContent = displayedScore.toLocaleString("id-ID");
     scoreAnimFrame = requestAnimationFrame(step);
   };
@@ -3142,39 +3571,30 @@ function updateMissionUI(instantScore = false) {
   let totalGoalUnits = 0;
   let totalDoneUnits = 0;
 
-  const initIce = levelConfig.type === "ice" ? (levelConfig.iceCount || 6) : (levelConfig.iceCount || 0);
-  const initJelly = levelConfig.type === "jelly" ? (levelConfig.jellyCount || 6) : (levelConfig.jellyCount || 0);
-  const initBox = levelConfig.boxCount || (currentLevel >= 5 && currentLevel % 3 === 2 ? Math.min(5, 2 + Math.floor(currentLevel / 6)) : 0);
-  const initStone = levelConfig.stoneCount || (currentLevel >= 12 && currentLevel % 4 === 0 ? Math.min(4, 1 + Math.floor((currentLevel - 10) / 5)) : 0);
+  const startIce = Math.max(initialObstacles.ice || 0, iceRemaining);
+  const startJelly = Math.max(initialObstacles.jelly || 0, jellyRemaining);
+  const startBox = Math.max(initialObstacles.box || 0, boxRemaining);
+  const startStone = Math.max(initialObstacles.stone || 0, stoneRemaining);
 
-  const hasIce = initIce > 0 || iceRemaining > 0 || (currentLevel >= 10 && currentLevel % 5 === 0);
-  const hasJelly = initJelly > 0 || jellyRemaining > 0 || (currentLevel >= 10 && currentLevel % 5 === 0);
-  const hasBox = initBox > 0 || boxRemaining > 0 || (currentLevel >= 10 && currentLevel % 5 === 0);
-  const hasStone = initStone > 0 || stoneRemaining > 0 || (currentLevel >= 10 && currentLevel % 5 === 0);
-
-  if (hasIce) {
-    const startVal = Math.max(initIce, iceRemaining, currentLevel >= 10 && currentLevel % 5 === 0 ? 4 : 0);
+  if (startIce > 0) {
     items.push({ svg: buildObstacleSvg(-2, 1), rem: iceRemaining, done: iceRemaining === 0 });
-    totalGoalUnits += startVal;
-    totalDoneUnits += Math.max(0, startVal - iceRemaining);
+    totalGoalUnits += startIce;
+    totalDoneUnits += Math.max(0, startIce - iceRemaining);
   }
-  if (hasJelly) {
-    const startVal = Math.max(initJelly, jellyRemaining, currentLevel >= 10 && currentLevel % 5 === 0 ? 4 : 0);
+  if (startJelly > 0) {
     items.push({ svg: buildObstacleSvg(-3, 1), rem: jellyRemaining, done: jellyRemaining === 0 });
-    totalGoalUnits += startVal;
-    totalDoneUnits += Math.max(0, startVal - jellyRemaining);
+    totalGoalUnits += startJelly;
+    totalDoneUnits += Math.max(0, startJelly - jellyRemaining);
   }
-  if (hasBox) {
-    const startVal = Math.max(initBox, boxRemaining, currentLevel >= 10 && currentLevel % 5 === 0 ? 3 : 0);
+  if (startBox > 0) {
     items.push({ svg: buildObstacleSvg(-4, 2), rem: boxRemaining, done: boxRemaining === 0 });
-    totalGoalUnits += startVal;
-    totalDoneUnits += Math.max(0, startVal - boxRemaining);
+    totalGoalUnits += startBox;
+    totalDoneUnits += Math.max(0, startBox - boxRemaining);
   }
-  if (hasStone) {
-    const startVal = Math.max(initStone, stoneRemaining, currentLevel >= 10 && currentLevel % 5 === 0 ? 2 : 0);
+  if (startStone > 0) {
     items.push({ svg: buildObstacleSvg(-5, 3), rem: stoneRemaining, done: stoneRemaining === 0 });
-    totalGoalUnits += startVal;
-    totalDoneUnits += Math.max(0, startVal - stoneRemaining);
+    totalGoalUnits += startStone;
+    totalDoneUnits += Math.max(0, startStone - stoneRemaining);
   }
 
   if (levelConfig.type === "collect") {
@@ -3221,8 +3641,10 @@ function updateMissionUI(instantScore = false) {
     })
     .join("");
 
-  const pct = totalGoalUnits > 0 ? Math.min(100, (totalDoneUnits / totalGoalUnits) * 100) : 0;
-  barEl.style.width = `${pct}%`;
+  const ratio = totalGoalUnits > 0 ? Math.min(1, Math.max(0, totalDoneUnits / totalGoalUnits)) : 0;
+  if (barEl) {
+    barEl.style.transform = `scaleX(${ratio})`;
+  }
 }
 
 function isLevelObjectiveMet() {
@@ -3427,15 +3849,28 @@ function showCombo(val) {
     textEl.textContent = val;
   }
 
-  toast.classList.remove("opacity-0", "combo-pop-active");
-  void toast.offsetWidth;
-  toast.classList.add("combo-pop-active");
-
   if (comboToastTimer) clearTimeout(comboToastTimer);
-  comboToastTimer = setTimeout(() => {
-    toast.classList.remove("combo-pop-active");
-    toast.classList.add("opacity-0");
-  }, 950);
+  toast.classList.remove("opacity-0");
+  if (toast.animate && !prefersReducedMotion()) {
+    if (toast._comboAnim) toast._comboAnim.cancel();
+    toast._comboAnim = toast.animate(
+      [
+        { transform: "translate3d(0, 14px, 0) scale3d(0.45, 0.45, 1)", opacity: 0 },
+        { transform: "translate3d(0, -4px, 0) scale3d(1.16, 1.16, 1)", opacity: 1, offset: 0.26 },
+        { transform: "translate3d(0, 0, 0) scale3d(1, 1, 1)", opacity: 1, offset: 0.72 },
+        { transform: "translate3d(0, -10px, 0) scale3d(0.92, 0.92, 1)", opacity: 0 }
+      ],
+      { duration: 880, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+    );
+    toast._comboAnim.onfinish = () => {
+      toast._comboAnim = null;
+      toast.classList.add("opacity-0");
+    };
+  } else {
+    comboToastTimer = setTimeout(() => {
+      toast.classList.add("opacity-0");
+    }, 880);
+  }
 }
 
 // ==========================================
@@ -3892,22 +4327,18 @@ async function handleBoosterTileClick(r, c) {
         score += 35;
         updateMissionUI();
         syncBoardDOM();
-        await sleep(240);
+        await sleep(215);
       } else {
         const obsSvg = buildObstacleSvg(cell.type, 1);
-        if (cell.type === -2) iceRemaining = Math.max(0, iceRemaining - 1);
-        else if (cell.type === -3) jellyRemaining = Math.max(0, jellyRemaining - 1);
-        else if (cell.type === -4) boxRemaining = Math.max(0, boxRemaining - 1);
-        else if (cell.type === -5) stoneRemaining = Math.max(0, stoneRemaining - 1);
-
         flyCollectToHud(r, c, obsSvg);
         cell.ice = false;
         cell.jelly = false;
+        cell.special = null;
         cell.destroying = true;
         score += def.points;
         updateMissionUI();
         syncBoardDOM();
-        await sleep(240);
+        await sleep(215);
         if (runId !== activeRunId) return;
         cell.destroying = false;
         cell.type = null;
@@ -4645,6 +5076,7 @@ function backToHome() {
   activeRunId++;
   isAnimating = false;
   cancelActiveBooster();
+  finalizePendingBoardStateSync();
   saveBoardSession();
   clearHint();
   document.getElementById("gameScreen").classList.add("hidden");
