@@ -2,9 +2,7 @@
 // KONFIGURASI
 // ==========================================
 const GAS_URL = "https://script.google.com/macros/s/AKfycbwtyU-BNCheQ9z601mZX50cb0rSNjTkplv1W9dOn3h1zl6p5L5ylgqGvJHVccQqib5L0g/exec";
-// Opsional: isi dengan link direct download APK dari GitHub Releases, contoh:
-// "https://github.com/USERNAME/REPO/releases/download/latest-apk/MyGame.apk"
-const ANDROID_APK_URL = "";
+const ANDROID_APK_URL = "https://github.com/indragunawan12/mygame/releases/download/latest-apk/MyGame.apk";
 
 // ==========================================
 // REGISTRASI PWA & INSTALL PROMPT
@@ -5545,6 +5543,12 @@ async function installPWAFromModal() {
 
 window.__MYGAME_V4_READY__ = true;
 loadLocalState();
+
+try {
+  if (new URLSearchParams(location.search).get("apk") === "setup") {
+    openApkModal();
+  }
+} catch (e) {}
 
 
 

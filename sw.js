@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mygame-update-v18-network-first';
+const CACHE_NAME = 'mygame-update-v19-network-first';
 const ASSETS = [
   './',
   './index.html',
