@@ -2,6 +2,9 @@
 // KONFIGURASI
 // ==========================================
 const GAS_URL = "https://script.google.com/macros/s/AKfycbwtyU-BNCheQ9z601mZX50cb0rSNjTkplv1W9dOn3h1zl6p5L5ylgqGvJHVccQqib5L0g/exec";
+// Opsional: isi dengan link direct download APK dari GitHub Releases, contoh:
+// "https://github.com/USERNAME/REPO/releases/download/latest-apk/MyGame.apk"
+const ANDROID_APK_URL = "";
 
 // ==========================================
 // REGISTRASI PWA & INSTALL PROMPT
@@ -5417,7 +5420,131 @@ setInterval(() => {
   }
 }, 1000);
 
+// ==========================================
+// DOWNLOAD APLIKASI ANDROID (APK)
+// ==========================================
+function normalizeApkUrl(raw) {
+  const input = String(raw || "").trim();
+  if (!input) return "";
+
+  if (/^https?:\/\//i.test(input)) {
+    const ghMatch = input.match(/^https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+?)(?:\.git)?(?:\/.*)?$/i);
+    if (ghMatch && !input.includes("/releases/download/") && !/\.apk(\?|$)/i.test(input)) {
+      return `https://github.com/${ghMatch[1]}/${ghMatch[2]}/releases/download/latest-apk/MyGame.apk`;
+    }
+    return input;
+  }
+
+  const shortRepo = input.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  if (shortRepo) {
+    return `https://github.com/${shortRepo[1]}/${shortRepo[2]}/releases/download/latest-apk/MyGame.apk`;
+  }
+
+  return "";
+}
+
+function resolveAndroidApkUrl() {
+  const configured = normalizeApkUrl(ANDROID_APK_URL);
+  if (configured) return configured;
+
+  try {
+    const saved = normalizeApkUrl(localStorage.getItem("mygame_custom_apk_url") || "");
+    if (saved) return saved;
+  } catch (e) {}
+
+  if (typeof location !== "undefined" && location.hostname && location.hostname.endsWith(".github.io")) {
+    const owner = location.hostname.split(".")[0];
+    const repo = location.pathname.split("/").filter(Boolean)[0];
+    if (owner && repo) {
+      return `https://github.com/${owner}/${repo}/releases/download/latest-apk/MyGame.apk`;
+    }
+  }
+
+  return "";
+}
+
+function triggerApkDownload(url) {
+  const a = document.createElement("a");
+  a.href = url;
+  a.setAttribute("download", "MyGame.apk");
+  a.rel = "noopener noreferrer";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function openApkModal() {
+  const modal = document.getElementById("apkDownloadModal");
+  const input = document.getElementById("apkRepoInput");
+  const feedback = document.getElementById("apkModalFeedback");
+  const pwaBtn = document.getElementById("apkPwaFallbackBtn");
+  if (!modal) return;
+
+  if (input) {
+    try {
+      input.value = localStorage.getItem("mygame_custom_apk_url") || ANDROID_APK_URL || "";
+    } catch (e) {
+      input.value = ANDROID_APK_URL || "";
+    }
+  }
+  if (feedback) {
+    feedback.textContent = "";
+    feedback.classList.add("hidden");
+  }
+  if (pwaBtn) {
+    pwaBtn.classList.toggle("hidden", !deferredPrompt);
+  }
+
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+}
+
+function closeApkModal() {
+  const modal = document.getElementById("apkDownloadModal");
+  if (!modal) return;
+  modal.classList.add("hidden");
+  modal.classList.remove("flex");
+}
+
+function handleDownloadApkClick() {
+  playSelectSound();
+  const resolved = resolveAndroidApkUrl();
+  if (resolved) {
+    triggerApkDownload(resolved);
+    return;
+  }
+  openApkModal();
+}
+
+function saveAndDownloadCustomApk() {
+  const input = document.getElementById("apkRepoInput");
+  const feedback = document.getElementById("apkModalFeedback");
+  const normalized = normalizeApkUrl(input ? input.value : "");
+
+  if (!normalized) {
+    if (feedback) {
+      feedback.textContent = "Masukkan link repo GitHub (mis. https://github.com/user/repo) atau link .apk yang valid.";
+      feedback.classList.remove("hidden");
+    }
+    return;
+  }
+
+  try {
+    localStorage.setItem("mygame_custom_apk_url", normalized);
+  } catch (e) {}
+
+  if (feedback) feedback.classList.add("hidden");
+  closeApkModal();
+  triggerApkDownload(normalized);
+}
+
+async function installPWAFromModal() {
+  closeApkModal();
+  await installPWA();
+}
+
 window.__MYGAME_V4_READY__ = true;
 loadLocalState();
+
 
 

@@ -577,10 +577,17 @@
         <span id="playBtnText">MAIN SEKARANG</span>
       </button>
 
-      <button onclick="openLeaderboardModal()" class="w-full py-2.5 sm:py-3 rounded-2xl glass hover:bg-white/10 text-xs font-bold text-slate-200 transition active:scale-95 whitespace-nowrap flex items-center justify-center gap-1.5">
-        <span>🏆</span>
-        <span>Leaderboard</span>
-      </button>
+      <div class="grid grid-cols-2 gap-1.5 sm:gap-2 w-full">
+        <button onclick="openLeaderboardModal()" class="w-full py-2.5 sm:py-3 rounded-2xl glass hover:bg-white/10 text-xs font-bold text-slate-200 transition active:scale-95 whitespace-nowrap flex items-center justify-center gap-1.5">
+          <span>🏆</span>
+          <span>Leaderboard</span>
+        </button>
+
+        <button id="downloadApkBtn" onclick="handleDownloadApkClick()" class="w-full py-2.5 sm:py-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 hover:bg-emerald-500/25 text-xs font-bold text-emerald-200 transition active:scale-95 whitespace-nowrap flex items-center justify-center gap-1.5">
+          <span>📱</span>
+          <span>Aplikasi Android</span>
+        </button>
+      </div>
     </div>
   </section>
 
@@ -907,10 +914,48 @@
     </div>
   </div>
 
+  <!-- Modal Download Aplikasi Android (APK) -->
+  <div id="apkDownloadModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4 z-50">
+    <div class="glass max-w-sm w-full max-h-[90dvh] overflow-y-auto rounded-3xl p-5 sm:p-6 flex flex-col gap-3.5 border border-white/20 shadow-2xl">
+      <div class="flex justify-between items-center pb-2 border-b border-white/10">
+        <div class="flex items-center gap-2">
+          <span class="text-xl">📱</span>
+          <h2 class="text-lg font-extrabold text-emerald-300">Aplikasi Android (APK)</h2>
+        </div>
+        <button onclick="closeApkModal()" class="text-slate-400 hover:text-white text-lg px-2 py-1">✕</button>
+      </div>
+
+      <p class="text-xs text-slate-300 leading-relaxed">
+        Mainkan <b>MyGame</b> dalam versi aplikasi Android asli yang lebih halus, dengan akun &amp; leaderboard yang tersinkron otomatis.
+      </p>
+
+      <div class="rounded-2xl bg-white/5 border border-white/10 p-3 space-y-1.5 text-[11px] text-slate-300">
+        <p class="font-bold text-white">Cara Aktifkan Link Download Otomatis:</p>
+        <p>1. Push project ini ke repo GitHub kamu agar GitHub Actions otomatis mem-build <b>MyGame.apk</b> di menu <b>Releases</b>.</p>
+        <p>2. Tempel link repo GitHub kamu di bawah ini (atau isi <code class="text-emerald-300">ANDROID_APK_URL</code> di <code class="text-emerald-300">game.js</code>).</p>
+      </div>
+
+      <div class="space-y-1.5">
+        <label for="apkRepoInput" class="block text-[11px] font-bold text-slate-300">Link Repo GitHub atau Link Langsung APK</label>
+        <input id="apkRepoInput" type="url" placeholder="https://github.com/username/repo" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-400" />
+        <p id="apkModalFeedback" class="text-[11px] text-rose-400 hidden"></p>
+      </div>
+
+      <div class="flex flex-col gap-2">
+        <button onclick="saveAndDownloadCustomApk()" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 text-slate-950 font-extrabold text-xs shadow-lg transition active:scale-95">
+          ⬇️ Simpan &amp; Download MyGame.apk
+        </button>
+        <button id="apkPwaFallbackBtn" onclick="installPWAFromModal()" class="hidden w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-slate-200 transition active:scale-95">
+          📲 Pasang Versi Web App (PWA)
+        </button>
+      </div>
+    </div>
+  </div>
+
   <canvas id="fxCanvas" aria-hidden="true" class="fixed inset-0 pointer-events-none z-[65]"></canvas>
 
-  <script src="levels.js?v=17"></script>
-  <script src="game.js?v=17"></script>
+  <script src="levels.js?v=18"></script>
+  <script src="game.js?v=18"></script>
   <script>
     if (!window.__MYGAME_V4_READY__) {
       Promise.all([
