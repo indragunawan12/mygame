@@ -71,7 +71,7 @@ function getLevelConfig(lvl) {
     targetScore: 1200 + (lvl - 1) * 450,
     targetCandy: lvl % candyCount,
     targetCandyCount: 16 + Math.floor(lvl * 1.5),
-    iceCount: Math.min(24, 6 + Math.floor(lvl * 1.2)),
-    jellyCount: Math.min(28, 8 + Math.floor(lvl * 1.4))
+    iceCount: missionType === "ice" ? Math.min(18, 6 + Math.floor(lvl * 0.85)) : 0,
+    jellyCount: missionType === "jelly" ? Math.min(20, 8 + Math.floor(lvl * 0.9)) : 0
   };
 }

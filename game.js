@@ -933,9 +933,15 @@ function resumeOrStartLevel() {
         renderBoardSockets();
         renderHoleLogos();
         syncBoardDOM({ instant: true });
-        if (!findValidMove()) {
-          shuffleBoard(false);
-          syncBoardDOM({ swapMode: true });
+        if (countSwappableCells() < 8 || !findValidMove()) {
+          if (countSwappableCells() >= 6) {
+            shuffleBoard(false);
+          }
+          if (countSwappableCells() < 8 || !findValidMove()) {
+            rescueWithExplosiveItems({ showToast: true });
+          }
+          syncBoardDOM({ instant: true });
+          saveBoardSession();
         }
         scheduleHint();
         return;
@@ -1137,10 +1143,10 @@ async function startLevel(lvl) {
     }
   };
 
-  let iceToSpawn = levelConfig.type === "ice" ? (levelConfig.iceCount || 6) : (levelConfig.iceCount || 0);
-  let jellyToSpawn = levelConfig.type === "jelly" ? (levelConfig.jellyCount || 6) : (levelConfig.jellyCount || 0);
-  let boxToSpawn = levelConfig.boxCount || (lvl >= 5 && lvl % 3 === 2 ? Math.min(5, 2 + Math.floor(lvl / 6)) : 0);
-  let stoneToSpawn = levelConfig.stoneCount || (lvl >= 12 && lvl % 4 === 0 ? Math.min(4, 1 + Math.floor((lvl - 10) / 5)) : 0);
+  let iceToSpawn = (levelConfig.type === "ice" || levelConfig.type === "mixed") ? (levelConfig.iceCount || 6) : (levelConfig.iceCount || 0);
+  let jellyToSpawn = (levelConfig.type === "jelly" || levelConfig.type === "mixed") ? (levelConfig.jellyCount || 6) : (levelConfig.jellyCount || 0);
+  let boxToSpawn = levelConfig.boxCount || (lvl >= 5 && lvl % 3 === 2 ? Math.min(4, 2 + Math.floor(lvl / 8)) : 0);
+  let stoneToSpawn = levelConfig.stoneCount || (lvl >= 12 && lvl % 4 === 0 ? Math.min(3, 1 + Math.floor((lvl - 10) / 6)) : 0);
 
   if (lvl >= 10 && lvl % 5 === 0) {
     levelConfig = { ...levelConfig, type: "mixed", name: `Tantangan Campuran Lv.${lvl}` };
@@ -1148,6 +1154,33 @@ async function startLevel(lvl) {
     jellyToSpawn = Math.max(jellyToSpawn, 4);
     boxToSpawn = Math.max(boxToSpawn, 3);
     stoneToSpawn = Math.max(stoneToSpawn, 2);
+  }
+
+  // Pastikan minimal 48% papan (min 24 petak) tetap berupa permata yang bisa digeser
+  const playableSlots = candidates.length;
+  const minOpenCandies = Math.max(24, Math.ceil(playableSlots * 0.48));
+  const maxTotalObstacles = Math.max(4, playableSlots - minOpenCandies);
+  const totalObsRequested = iceToSpawn + jellyToSpawn + boxToSpawn + stoneToSpawn;
+
+  if (totalObsRequested > maxTotalObstacles) {
+    const ratio = maxTotalObstacles / totalObsRequested;
+    const scaleKeepMin = (val) => (val > 0 ? Math.max(1, Math.floor(val * ratio)) : 0);
+    iceToSpawn = scaleKeepMin(iceToSpawn);
+    jellyToSpawn = scaleKeepMin(jellyToSpawn);
+    boxToSpawn = scaleKeepMin(boxToSpawn);
+    stoneToSpawn = scaleKeepMin(stoneToSpawn);
+
+    let currentSum = iceToSpawn + jellyToSpawn + boxToSpawn + stoneToSpawn;
+    while (currentSum > maxTotalObstacles) {
+      if (jellyToSpawn >= iceToSpawn && jellyToSpawn > 1) jellyToSpawn--;
+      else if (iceToSpawn > 1) iceToSpawn--;
+      else if (boxToSpawn > 1) boxToSpawn--;
+      else if (stoneToSpawn > 1) stoneToSpawn--;
+      else if (stoneToSpawn > 0) stoneToSpawn--;
+      else if (boxToSpawn > 0) boxToSpawn--;
+      else break;
+      currentSum = iceToSpawn + jellyToSpawn + boxToSpawn + stoneToSpawn;
+    }
   }
 
   placeObstacles(-2, iceToSpawn, () => {
@@ -1165,8 +1198,23 @@ async function startLevel(lvl) {
   placeObstacles(-4, boxToSpawn, () => 2);
   placeObstacles(-5, stoneToSpawn, () => 3);
 
+  // Jika rintangan cukup padat, sisipkan item spesial peledak agar papan terasa seru & anti-stuck
+  if (totalObstaclesStart >= 12 && candidates.length >= 2) {
+    const bonusExplosives = totalObstaclesStart >= 18 ? 2 : 1;
+    const starterSpecials = ["wrapped", "fish", "striped_h", "striped_v"];
+    for (let i = 0; i < bonusExplosives && candidates.length > 0; i++) {
+      const [sr, sc] = candidates.pop();
+      if (board[sr]?.[sc] && board[sr][sc].type >= 0 && !board[sr][sc].special) {
+        board[sr][sc].special = starterSpecials[Math.floor(Math.random() * starterSpecials.length)];
+      }
+    }
+  }
+
   if (analyzeMatches().cells.length > 0 || !findValidMove()) {
     shuffleBoard(false);
+  }
+  if (countSwappableCells() < 8 || !findValidMove()) {
+    rescueWithExplosiveItems({ showToast: false });
   }
 
   resetSpriteStage();
@@ -1792,12 +1840,20 @@ async function finishTurn(runId) {
     if (runId !== activeRunId) return;
   }
 
-  if (!findValidMove()) {
-    showCombo("ACAK PAPAN! 🔀");
-    shuffleBoard(true);
-    syncBoardDOM({ shuffleMode: true });
-    await sleep(450);
-    if (runId !== activeRunId) return;
+  if (countSwappableCells() < 6 || !findValidMove()) {
+    if (countSwappableCells() >= 6) {
+      showCombo("ACAK PAPAN! 🔀");
+      shuffleBoard(true);
+      syncBoardDOM({ shuffleMode: true });
+      await sleep(450);
+      if (runId !== activeRunId) return;
+    }
+    if (countSwappableCells() < 6 || !findValidMove()) {
+      rescueWithExplosiveItems({ showToast: true });
+      syncBoardDOM({ swapMode: true });
+      await sleep(420);
+      if (runId !== activeRunId) return;
+    }
   }
 
   isAnimating = false;
@@ -2561,6 +2617,16 @@ function closeSettingsModal() {
   document.getElementById("settingsModal").classList.remove("flex");
 }
 
+function countSwappableCells() {
+  let count = 0;
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (isSwappableCell(r, c)) count++;
+    }
+  }
+  return count;
+}
+
 // Acak HANYA permen (type >= 0) beserta uid-nya sehingga sprite bergeser mulus ke posisi baru!
 function shuffleBoard(markAnimation = true) {
   let coords = [];
@@ -2599,23 +2665,155 @@ function shuffleBoard(markAnimation = true) {
     }
   }
 
-  for (let r = 0; r < BOARD_SIZE; r++) {
-    for (let c = 0; c <= BOARD_SIZE - 4; c++) {
-      if (
-        isSwappableCell(r, c) &&
-        isSwappableCell(r, c + 1) &&
-        isSwappableCell(r, c + 2) &&
-        isSwappableCell(r, c + 3)
-      ) {
-        const t = board[r][c].type;
-        board[r][c + 1].type = t;
-        board[r][c + 3].type = t;
-        if (board[r][c + 2].type === t) {
-          board[r][c + 2].type = (t + 1) % levelConfig.candyTypes;
-        }
-        return;
+  const candyCount = Math.max(3, levelConfig?.candyTypes || 5);
+  const tryForcePattern = (lineCoords, swapDonor) => {
+    if (!lineCoords.every(([r, c]) => isSwappableCell(r, c))) return false;
+    if (!isSwappableCell(swapDonor[0], swapDonor[1])) return false;
+
+    const saved = [...lineCoords, swapDonor].map(([r, c]) => ({ r, c, type: board[r][c].type }));
+    for (let t = 0; t < candyCount; t++) {
+      const alt = (t + 1) % candyCount;
+      board[lineCoords[0][0]][lineCoords[0][1]].type = t;
+      board[lineCoords[1][0]][lineCoords[1][1]].type = alt;
+      board[lineCoords[2][0]][lineCoords[2][1]].type = t;
+      board[swapDonor[0]][swapDonor[1]].type = t;
+      if (analyzeMatches().cells.length === 0 && findValidMove()) {
+        return true;
       }
     }
+    saved.forEach(({ r, c, type }) => {
+      board[r][c].type = type;
+    });
+    return false;
+  };
+
+  // Cek 4 sejajar mendatar & tegak terlebih dahulu
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c <= BOARD_SIZE - 4; c++) {
+      if (tryForcePattern([[r, c], [r, c + 1], [r, c + 2]], [r, c + 3])) return;
+      if (tryForcePattern([[r, c + 1], [r, c + 2], [r, c + 3]], [r, c])) return;
+    }
+  }
+  for (let c = 0; c < BOARD_SIZE; c++) {
+    for (let r = 0; r <= BOARD_SIZE - 4; r++) {
+      if (tryForcePattern([[r, c], [r + 1, c], [r + 2, c]], [r + 3, c])) return;
+      if (tryForcePattern([[r + 1, c], [r + 2, c], [r + 3, c]], [r, c])) return;
+    }
+  }
+
+  // Cek pola L/T (3 sebaris + 1 tetangga di tengah)
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c <= BOARD_SIZE - 3; c++) {
+      if (r + 1 < BOARD_SIZE && tryForcePattern([[r, c], [r, c + 1], [r, c + 2]], [r + 1, c + 1])) return;
+      if (r - 1 >= 0 && tryForcePattern([[r, c], [r, c + 1], [r, c + 2]], [r - 1, c + 1])) return;
+    }
+  }
+  for (let c = 0; c < BOARD_SIZE; c++) {
+    for (let r = 0; r <= BOARD_SIZE - 3; r++) {
+      if (c + 1 < BOARD_SIZE && tryForcePattern([[r, c], [r + 1, c], [r + 2, c]], [r + 1, c + 1])) return;
+      if (c - 1 >= 0 && tryForcePattern([[r, c], [r + 1, c], [r + 2, c]], [r + 1, c - 1])) return;
+    }
+  }
+}
+
+// Sistem Anti-Stuck: buka rintangan yang mengunci papan dan spawn item spesial peledak!
+function rescueWithExplosiveItems({ showToast = true } = {}) {
+  const candyCount = Math.max(3, levelConfig?.candyTypes || 5);
+  const explosivePool = ["wrapped", "fish", "striped_h", "striped_v"];
+  let spawnedCount = 0;
+
+  const convertObstacleToExplosiveCandy = (r, c, forcedSpecial = null) => {
+    const sp = forcedSpecial || explosivePool[Math.floor(Math.random() * explosivePool.length)];
+    board[r][c] = {
+      uid: allocUid(),
+      type: Math.floor(Math.random() * candyCount),
+      special: sp,
+      spawnSpecial: true,
+      ice: false,
+      jelly: false,
+      hp: 0,
+      maxHp: 0,
+      spawnRow: null
+    };
+    spawnedCount++;
+  };
+
+  // Kumpulkan semua rintangan lalu urutkan dari tengah papan & yang bersebelahan dengan petak aktif
+  const obstacleCoords = [];
+  for (let r = 0; r < BOARD_SIZE; r++) {
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      if (isObstacleType(board[r][c]?.type)) {
+        const distCenter = Math.abs(r - 3.5) + Math.abs(c - 3.5);
+        obstacleCoords.push({ r, c, distCenter });
+      }
+    }
+  }
+  obstacleCoords.sort((a, b) => a.distCenter - b.distCenter);
+
+  // Jika permata yang bisa digeser terlalu sedikit (< 8), konversi sebagian rintangan menjadi item peledak
+  let swappableNow = countSwappableCells();
+  if (swappableNow < 8 && obstacleCoords.length > 0) {
+    const needed = Math.min(obstacleCoords.length, 8 - swappableNow);
+    for (let i = 0; i < needed; i++) {
+      const { r, c } = obstacleCoords[i];
+      convertObstacleToExplosiveCandy(r, c, i === 0 ? "wrapped" : null);
+    }
+    swappableNow = countSwappableCells();
+  }
+
+  // Pastikan ada minimal 1 pasangan petak bersebelahan yang bisa digeser
+  const findAdjacentSwappablePair = () => {
+    for (let r = 0; r < BOARD_SIZE; r++) {
+      for (let c = 0; c < BOARD_SIZE; c++) {
+        if (!isSwappableCell(r, c)) continue;
+        if (c + 1 < BOARD_SIZE && isSwappableCell(r, c + 1)) return [{ r, c }, { r, c: c + 1 }];
+        if (r + 1 < BOARD_SIZE && isSwappableCell(r + 1, c)) return [{ r, c }, { r: r + 1, c }];
+      }
+    }
+    return null;
+  };
+
+  let adjPair = findAdjacentSwappablePair();
+  if (!adjPair) {
+    for (let r = 0; r < BOARD_SIZE && !adjPair; r++) {
+      for (let c = 0; c < BOARD_SIZE && !adjPair; c++) {
+        if (!isSwappableCell(r, c)) continue;
+        const neighbors = [[r, c + 1], [r + 1, c], [r, c - 1], [r - 1, c]];
+        for (const [nr, nc] of neighbors) {
+          if (isValidCell(nr, nc) && isObstacleType(board[nr][nc]?.type)) {
+            convertObstacleToExplosiveCandy(nr, nc, "wrapped");
+            adjPair = [{ r, c }, { r: nr, c: nc }];
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Coba acak normal dulu jika petak aktif sudah cukup
+  if (swappableNow >= 6 && !findValidMove()) {
+    shuffleBoard(false);
+  }
+
+  // Jika masih belum ada langkah valid, pasang kombo item peledak pada pasangan bersebelahan!
+  if (!findValidMove()) {
+    adjPair = findAdjacentSwappablePair();
+    if (adjPair) {
+      const [p1, p2] = adjPair;
+      board[p1.r][p1.c].special = "bomb";
+      board[p1.r][p1.c].spawnSpecial = true;
+      board[p2.r][p2.c].special = "wrapped";
+      board[p2.r][p2.c].spawnSpecial = true;
+      spawnedCount += 2;
+    }
+  }
+
+  syncObstacleCountsFromBoard();
+  updateMissionUI(true);
+
+  if (showToast && spawnedCount > 0) {
+    showCombo("BANTUAN ITEM PELEDAK! 💥");
+    playSpecialSpawnSound();
   }
 }
 
@@ -3811,9 +4009,9 @@ function resizeBoardToFit() {
   const rect = wrapper.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return;
 
-  const availW = rect.width - 16;
-  const availH = rect.height - 16;
-  const finalSize = Math.floor(Math.max(220, Math.min(availW, availH, 500)));
+  const availW = Math.max(160, rect.width - 12);
+  const availH = Math.max(160, rect.height - 8);
+  const finalSize = Math.floor(Math.max(160, Math.min(availW, availH, 520)));
   cachedBoardSize = finalSize;
 
   document.documentElement.style.setProperty("--board-size", `${finalSize}px`);
