@@ -25,11 +25,11 @@ const CUSTOM_LEVELS = {
     holes: [[0,0], [0,7], [7,0], [7,7]]
   },
   3: {
-    name: "Panen Stroberi",
+    name: "Panen Hati Merah",
     moves: 22,
     candyTypes: 5,
     type: "collect",
-    targetCandy: 0, // 0: Stroberi, 1: Lemon, 2: Apel, 3: Bluberi, 4: Anggur, 5: Jeruk
+    targetCandy: 0, // 0: Hati Merah, 1: Heksagon Kuning, 2: Zamrud Hijau, 3: Safir Biru, 4: Berlian Ungu, 5: Bintang Oranye
     targetCandyCount: 18,
     holes: [[3,3], [3,4], [4,3], [4,4]]
   },

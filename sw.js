@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mygame-update-08/12/2026';
+const CACHE_NAME = 'mygame-update-v4-network-first';
 const ASSETS = [
   './',
   './index.html',
@@ -8,26 +8,24 @@ const ASSETS = [
   './icon.svg'
 ];
 
-// Install: simpan semua aset inti ke cache dan langsung aktifkan
+// Install: simpan aset inti ke cache dan langsung aktifkan tanpa menunggu tab ditutup
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).catch(() => {})
   );
   self.skipWaiting();
 });
 
-// Activate: hapus cache versi lama & ambil alih kontrol seluruh jendela aplikasi
+// Activate: hapus semua cache versi lama & langsung ambil alih kontrol halaman
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
-      )
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
-// Fetch: tangani navigasi aplikasi standalone & cache aset lokal/CDN
+// Fetch: Network-First untuk file aplikasi lokal agar HTML & JS selalu sinkron, fallback ke cache saat offline
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
@@ -38,13 +36,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Jika membuka aplikasi (navigation request), utamakan jaringan lalu fallback ke index.html di cache
+  // Navigasi: utamakan jaringan, fallback ke index.html di cache
   if (event.request.mode === 'navigate') {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+          }
           return response;
         })
         .catch(() => caches.match('./index.html'))
@@ -52,7 +52,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Untuk file statis (JS, HTML, SVG, Tailwind/Font CDN): Cache-First + update di latar belakang
+  // File lokal aplikasi (JS, HTML, SVG, JSON): Network-First agar tidak pernah mismatch versi
+  if (url.origin === self.location.origin) {
+    event.respondWith(
+      fetch(event.request)
+        .then((response) => {
+          if (response && response.status === 200) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(event.request, { ignoreSearch: true }))
+    );
+    return;
+  }
+
+  // Aset CDN eksternal (Tailwind/Font): Cache-First + update di latar belakang
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then((cached) => {
       const networkFetch = fetch(event.request)

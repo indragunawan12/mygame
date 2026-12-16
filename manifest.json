@@ -1,6 +1,6 @@
 {
   "id": "./index.html",
-  "name": "",
+  "name": "MyGame - Match 3 Puzzle",
   "short_name": "MyGame",
   "description": "Game puzzle match-3 seru dengan ratusan level bervariasi.",
   "start_url": "./index.html",
