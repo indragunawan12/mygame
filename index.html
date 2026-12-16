@@ -453,6 +453,24 @@
       animation: logoFloat 3.2s ease-in-out infinite;
     }
 
+    .board-booster-armed {
+      box-shadow: inset 0 3px 16px rgba(0, 0, 0, 0.8), 0 0 0 2px #facc15, 0 0 26px rgba(250, 204, 21, 0.45) !important;
+    }
+
+    .booster-btn {
+      position: relative;
+      transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.14s ease, border-color 0.14s ease;
+    }
+    .booster-btn:active {
+      transform: scale(0.94);
+    }
+    .booster-btn-active {
+      background: rgba(250, 204, 21, 0.2) !important;
+      border-color: #facc15 !important;
+      box-shadow: 0 0 16px rgba(250, 204, 21, 0.4);
+      transform: translateY(-2px);
+    }
+
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
         animation-duration: 0.01ms !important;
@@ -547,61 +565,98 @@
   <!-- ========================================== -->
   <!-- 1. LAYAR OPENING / HOME SCREEN             -->
   <!-- ========================================== -->
-  <section id="homeScreen" class="w-full max-w-md flex flex-col items-center justify-between h-full py-3 sm:py-5">
-    <!-- Top Bar Home: Akun, Suara & Install -->
-    <div class="w-full flex items-center justify-between gap-2">
-      <button id="authBtn" onclick="openAuthModal()" class="glass px-3.5 py-2.5 min-h-[42px] rounded-2xl hover:bg-white/10 text-xs font-bold flex items-center gap-2 transition active:scale-95 whitespace-nowrap">
+  <section id="homeScreen" class="w-full max-w-md flex flex-col items-center justify-between h-full py-2 sm:py-4 gap-2">
+    <!-- Top Bar Home: Akun, Resource (Nyawa & Koin), Suara & Pengaturan -->
+    <div class="w-full flex items-center justify-between gap-1.5 shrink-0">
+      <button id="authBtn" onclick="openAuthModal()" class="glass px-3 py-2 min-h-[40px] rounded-2xl hover:bg-white/10 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap shrink-0">
         <span>👤</span>
         <span id="authBtnLabel">Login</span>
       </button>
 
-      <div class="flex items-center gap-2">
-        <button id="installBtn" onclick="installPWA()" class="hidden px-3 py-2.5 min-h-[42px] rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold transition active:scale-95 whitespace-nowrap">
-          📲 Install
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="openLivesModal()" title="Nyawa" class="glass px-2.5 py-2 min-h-[40px] rounded-2xl hover:bg-white/10 text-xs font-extrabold flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap tabular-nums">
+          <span>❤️</span>
+          <span id="homeLivesVal" class="text-rose-300">5</span>
+          <span id="homeLivesTimer" class="text-[10px] font-bold text-slate-400 hidden"></span>
         </button>
-        <button onclick="toggleSound()" id="homeSoundBtn" title="Suara" aria-label="Suara" class="glass w-[42px] h-[42px] rounded-2xl hover:bg-white/10 text-sm flex items-center justify-center transition active:scale-95">
+
+        <button onclick="openShopModal()" title="Koin & Toko" class="glass px-2.5 py-2 min-h-[40px] rounded-2xl hover:bg-white/10 text-xs font-extrabold flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap tabular-nums">
+          <span>🪙</span>
+          <span id="homeCoinsVal" class="text-amber-300">250</span>
+        </button>
+
+        <button id="installBtn" onclick="installPWA()" class="hidden px-2.5 py-2 min-h-[40px] rounded-2xl bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 hover:bg-emerald-500/30 text-xs font-bold transition active:scale-95 whitespace-nowrap">
+          📲
+        </button>
+        <button onclick="toggleSound()" id="homeSoundBtn" title="Suara" aria-label="Suara" class="glass w-[40px] h-[40px] rounded-2xl hover:bg-white/10 text-sm flex items-center justify-center transition active:scale-95 shrink-0">
           🔊
         </button>
-        <button onclick="openSettingsModal()" title="Pengaturan" aria-label="Pengaturan" class="glass w-[42px] h-[42px] rounded-2xl hover:bg-white/10 text-sm flex items-center justify-center transition active:scale-95">
+        <button onclick="openSettingsModal()" title="Pengaturan" aria-label="Pengaturan" class="glass w-[40px] h-[40px] rounded-2xl hover:bg-white/10 text-sm flex items-center justify-center transition active:scale-95 shrink-0">
           ⚙️
         </button>
       </div>
     </div>
 
-    <!-- Center Hero: Logo, Judul & Rekor -->
-    <div class="flex flex-col items-center text-center my-auto px-4">
-      <div class="relative mb-5">
+    <!-- Center Hero: Logo, Judul & Statistik -->
+    <div class="flex flex-col items-center text-center my-auto px-3 w-full">
+      <div class="relative mb-3 sm:mb-4">
         <div class="absolute -inset-4 rounded-full bg-indigo-500/25 blur-2xl"></div>
-        <img src="icon.svg" alt="MyGame" class="relative w-28 h-28 rounded-3xl shadow-2xl border border-white/20 logo-float" />
+        <img src="icon.svg" alt="MyGame" class="relative w-22 h-22 sm:w-26 sm:h-26 rounded-3xl shadow-2xl border border-white/20 logo-float" />
       </div>
 
-      <h1 class="text-4xl font-extrabold tracking-tight bg-gradient-to-r from-white via-indigo-200 to-amber-200 bg-clip-text text-transparent">
+      <h1 class="text-3xl sm:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-white via-indigo-200 to-amber-200 bg-clip-text text-transparent">
         MyGame
       </h1>
-      <p id="syncStatus" class="text-xs text-slate-400 mt-1.5">Main sebagai Tamu</p>
+      <p id="syncStatus" class="text-xs text-slate-400 mt-1">Main sebagai Tamu</p>
 
       <!-- Kartu Statistik Singkat -->
-      <div class="glass mt-6 px-6 py-3.5 rounded-2xl flex items-center gap-6 border border-white/15">
+      <div class="glass mt-4 px-5 py-3 rounded-2xl flex items-center justify-center gap-5 border border-white/15 w-full">
         <div>
           <p class="text-[11px] tracking-wide text-slate-400 font-bold">Level</p>
-          <p id="homeLevelDisplay" class="text-lg font-extrabold text-amber-400 tabular-nums">1</p>
+          <p id="homeLevelDisplay" class="text-base sm:text-lg font-extrabold text-amber-400 tabular-nums">1</p>
         </div>
         <div class="w-px h-7 bg-white/10"></div>
         <div>
-          <p class="text-[11px] tracking-wide text-slate-400 font-bold">Rekor Tertinggi</p>
-          <p id="homeHighScore" class="text-lg font-extrabold text-emerald-400 tabular-nums">0</p>
+          <p class="text-[11px] tracking-wide text-slate-400 font-bold">Total Bintang</p>
+          <p id="homeTotalStars" class="text-base sm:text-lg font-extrabold text-yellow-300 tabular-nums">0 ⭐</p>
         </div>
+        <div class="w-px h-7 bg-white/10"></div>
+        <div>
+          <p class="text-[11px] tracking-wide text-slate-400 font-bold">Rekor</p>
+          <p id="homeHighScore" class="text-base sm:text-lg font-extrabold text-emerald-400 tabular-nums">0</p>
+        </div>
+      </div>
+
+      <!-- Hub Fitur Game: Hadiah Harian, Peti Bintang, Toko Booster -->
+      <div class="grid grid-cols-3 gap-2 w-full mt-3">
+        <button id="homeDailyBtn" onclick="openDailyModal()" class="glass p-2.5 rounded-2xl border border-white/15 hover:bg-white/10 flex flex-col items-center justify-center gap-1 text-center transition active:scale-95 min-h-[76px]">
+          <span class="text-xl leading-none">🎁</span>
+          <span class="text-[11px] font-extrabold text-white whitespace-nowrap">Hadiah Harian</span>
+          <span id="homeDailySub" class="text-[10px] font-bold text-amber-300 whitespace-nowrap tabular-nums">Siap Klaim!</span>
+        </button>
+
+        <button id="homeChestBtn" onclick="claimOrInspectStarChest()" class="glass p-2.5 rounded-2xl border border-white/15 hover:bg-white/10 flex flex-col items-center justify-center gap-1 text-center transition active:scale-95 min-h-[76px]">
+          <span class="text-xl leading-none">🏆</span>
+          <span class="text-[11px] font-extrabold text-white whitespace-nowrap">Peti Bintang</span>
+          <span id="homeChestSub" class="text-[10px] font-bold text-sky-300 whitespace-nowrap tabular-nums">0 / 10 ⭐</span>
+        </button>
+
+        <button onclick="openShopModal()" class="glass p-2.5 rounded-2xl border border-white/15 hover:bg-white/10 flex flex-col items-center justify-center gap-1 text-center transition active:scale-95 min-h-[76px]">
+          <span class="text-xl leading-none">🛒</span>
+          <span class="text-[11px] font-extrabold text-white whitespace-nowrap">Toko Item</span>
+          <span class="text-[10px] font-bold text-emerald-300 whitespace-nowrap">Beli Booster</span>
+        </button>
       </div>
     </div>
 
     <!-- Bottom Actions: Tombol Play Utama & Pilih Level -->
-    <div class="w-full flex flex-col gap-2.5 px-2">
-      <button onclick="enterGameFromHome()" class="w-full py-4 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:brightness-110 text-white font-extrabold text-base tracking-wide shadow-xl shadow-indigo-600/30 transition active:scale-95 flex items-center justify-center gap-2 whitespace-nowrap">
+    <div class="w-full flex flex-col gap-2 px-1 shrink-0">
+      <button onclick="enterGameFromHome()" class="w-full py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 hover:brightness-110 text-white font-extrabold text-base tracking-wide shadow-xl shadow-indigo-600/30 transition active:scale-95 flex items-center justify-center gap-2 whitespace-nowrap">
         <span>▶</span>
         <span id="playBtnText">MAIN SEKARANG</span>
       </button>
 
-      <button onclick="openLevelModal()" class="w-full py-3.5 rounded-2xl glass hover:bg-white/10 text-xs font-bold text-slate-200 transition active:scale-95 whitespace-nowrap">
+      <button onclick="openLevelModal()" class="w-full py-3 rounded-2xl glass hover:bg-white/10 text-xs font-bold text-slate-200 transition active:scale-95 whitespace-nowrap">
         🗺️ Pilih Level
       </button>
     </div>
@@ -610,18 +665,24 @@
   <!-- ========================================== -->
   <!-- 2. LAYAR GAMEPLAY (TERSEMBUNYI SAAT AWAL)  -->
   <!-- ========================================== -->
-  <div id="gameScreen" class="hidden w-full max-w-lg sm:max-w-xl h-full flex-col items-center justify-start gap-2.5 sm:gap-3">
+  <div id="gameScreen" class="hidden w-full max-w-lg sm:max-w-xl h-full flex-col items-center justify-start gap-2 sm:gap-2.5">
 
     <!-- Top Navbar Gameplay -->
-    <header class="w-full shrink-0 glass rounded-2xl px-2.5 py-1.5 sm:p-2.5 flex items-center justify-between gap-2">
+    <header class="w-full shrink-0 glass rounded-2xl px-2.5 py-1.5 sm:p-2 flex items-center justify-between gap-2">
       <button onclick="backToHome()" class="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 whitespace-nowrap">
         <span>🏠</span>
         <span>Home</span>
       </button>
 
-      <button onclick="openLevelModal()" class="px-3.5 py-2 rounded-xl bg-amber-400/15 border border-amber-400/30 text-xs font-extrabold text-amber-300 transition active:scale-95 whitespace-nowrap tabular-nums">
-        Level <span id="headerLevel">1</span>
-      </button>
+      <div class="flex items-center gap-1.5">
+        <button onclick="openLevelModal()" class="px-3 py-2 rounded-xl bg-amber-400/15 border border-amber-400/30 text-xs font-extrabold text-amber-300 transition active:scale-95 whitespace-nowrap tabular-nums">
+          Level <span id="headerLevel">1</span>
+        </button>
+        <button onclick="openShopModal()" title="Koin" class="px-2.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-extrabold text-amber-300 transition active:scale-95 whitespace-nowrap tabular-nums flex items-center gap-1">
+          <span>🪙</span>
+          <span id="gameCoinsVal">250</span>
+        </button>
+      </div>
 
       <div class="flex items-center gap-1.5">
         <button onclick="toggleSound()" id="gameSoundBtn" title="Suara" aria-label="Suara" class="p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
@@ -637,10 +698,10 @@
     </header>
 
     <!-- Main Game Area -->
-    <main class="w-full flex-1 min-h-0 flex flex-col items-center justify-start gap-2.5 sm:gap-3">
+    <main class="w-full flex-1 min-h-0 flex flex-col items-center justify-start gap-2 sm:gap-2.5">
 
       <!-- Mission & Stats Card -->
-      <div class="w-full shrink-0 glass rounded-2xl px-3 py-2 sm:p-3.5 flex flex-col gap-1.5 sm:gap-2.5">
+      <div class="w-full shrink-0 glass rounded-2xl px-3 py-2 sm:p-3 flex flex-col gap-1.5 sm:gap-2">
         <div class="flex items-center justify-between gap-2">
           <div class="flex flex-col gap-1 min-w-0 flex-1">
             <span class="text-[11px] tracking-wide text-slate-400 font-bold block leading-tight truncate">
@@ -655,7 +716,7 @@
         </div>
 
         <!-- Progress Bar -->
-        <div class="w-full bg-slate-800/80 h-2 sm:h-2.5 rounded-full overflow-hidden">
+        <div class="w-full bg-slate-800/80 h-2 rounded-full overflow-hidden">
           <div id="missionProgress" class="bg-gradient-to-r from-emerald-400 to-cyan-400 h-full transition-all duration-300" style="width: 0%"></div>
         </div>
 
@@ -668,7 +729,7 @@
       </div>
 
       <!-- Game Board -->
-      <div id="boardWrapper" class="flex-1 min-h-0 flex items-start justify-center w-full">
+      <div id="boardWrapper" class="flex-1 min-h-0 flex items-center justify-center w-full">
         <div id="boardTray" class="p-1.5 sm:p-2 rounded-2xl border border-white/15 relative flex items-center justify-center">
           <div id="boardViewport">
             <div id="boardSockets"></div>
@@ -682,6 +743,16 @@
           </div>
         </div>
       </div>
+
+      <!-- Bottom Bar Booster Gameplay -->
+      <div class="w-full shrink-0 flex flex-col gap-1.5">
+        <div id="boosterPrompt" class="hidden w-full px-3 py-1.5 rounded-xl bg-amber-400/15 border border-amber-300/40 items-center justify-between gap-2 text-xs">
+          <span id="boosterPromptText" class="font-bold text-amber-200 truncate">Pilih target di papan</span>
+          <button onclick="cancelActiveBooster()" class="px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-900 text-white font-bold text-[11px] whitespace-nowrap shrink-0">Batal</button>
+        </div>
+
+        <nav id="boosterBar" aria-label="Item Booster" class="w-full glass rounded-2xl p-1.5 sm:p-2 grid grid-cols-4 gap-1.5 sm:gap-2"></nav>
+      </div>
     </main>
   </div>
 
@@ -693,10 +764,16 @@
       <div>
         <h2 id="resultTitle" class="text-2xl font-extrabold">Level Selesai!</h2>
         <p id="resultSub" class="text-sm text-slate-300 mt-1 tabular-nums">Skor akhir kamu: 1.450</p>
+        <p id="resultRewardText" class="hidden text-xs font-extrabold text-amber-300 mt-2 tabular-nums">+50 🪙 Koin Hadiah</p>
       </div>
-      <div class="flex gap-2.5 w-full pt-2">
-        <button onclick="restartLevel()" class="flex-1 py-3 rounded-xl bg-white/10 hover:bg-white/20 font-bold text-sm transition active:scale-95 whitespace-nowrap">Main Lagi</button>
-        <button id="nextLevelBtn" onclick="nextLevel()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 font-bold text-sm shadow-lg transition active:scale-95 whitespace-nowrap">Lanjut ➔</button>
+      <div class="flex flex-col gap-2 w-full pt-1">
+        <button id="extraMovesBtn" onclick="buyExtraMoves()" class="hidden w-full py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-slate-950 font-extrabold text-sm shadow-lg transition active:scale-95 whitespace-nowrap tabular-nums">
+          +5 Langkah (120 🪙)
+        </button>
+        <div class="flex gap-2.5 w-full">
+          <button id="retryLevelBtn" onclick="retryAfterResult()" class="flex-1 py-3 rounded-xl bg-white/10 hover:bg-white/20 font-bold text-sm transition active:scale-95 whitespace-nowrap">Main Lagi</button>
+          <button id="nextLevelBtn" onclick="nextLevel()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:brightness-110 font-bold text-sm shadow-lg transition active:scale-95 whitespace-nowrap">Lanjut ➔</button>
+        </div>
       </div>
     </div>
   </div>
@@ -774,35 +851,49 @@
           </button>
         </div>
 
-        <!-- 3. Tentang Game -->
+        <!-- 3. Tentang Game (Disesuaikan dengan Permata, Rintangan & Booster) -->
         <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2.5">
           <h3 class="font-extrabold text-sm text-amber-300">📖 Tentang Game</h3>
 
           <div class="space-y-1 text-[11px] text-slate-300 leading-relaxed">
             <p class="font-bold text-white">Cara Bermain:</p>
-            <p>• Geser (slide) atau ketuk dua permata bersebelahan secara lurus untuk mencocokkan minimal <b>3 permata sama</b>.</p>
+            <p>• Geser atau ketuk dua permata bersebelahan untuk mencocokkan minimal <b>3 permata sama</b>.</p>
+            <p>• <b>6 Jenis Permata:</b> Hati Merah ❤️, Heksagon Kuning ⬡, Zamrud Hijau 🟩, Safir Biru 🔵, Berlian Ungu 💎, Bintang Oranye ⭐.</p>
             <p>• Hancurkan rintangan di sebelahnya: <b>Es ❄️</b> & <b>Madu 🍯</b> (1× hit), <b>Es Kristal 🧊</b>, <b>Sarang Madu 🧇</b> & <b>Peti Kayu 📦</b> (2× hit), serta <b>Batu Obsidian 🪨</b> (3× hit).</p>
-            <p>• Selesaikan target misi tiap level sebelum sisa langkah habis.</p>
           </div>
 
           <div class="border-t border-white/10 pt-2 space-y-1.5 text-[11px] text-slate-300">
-            <p class="font-bold text-white">Item Spesial:</p>
+            <p class="font-bold text-white">Item Spesial (Hasil Match):</p>
             <p>• <b class="text-emerald-300">Roket 🚀 (Persegi 2×2):</b> Terbang otomatis menghancurkan target misi (Es, Madu, atau permata target).</p>
             <p>• <b class="text-sky-300">Laser ↔️ / ↕️ (4 Sebaris):</b> Menyapu bersih 1 baris mendatar atau 1 kolom tegak penuh.</p>
             <p>• <b class="text-amber-300">Bom 💣 (5 Bentuk L / T):</b> Meledak <b>2 kali</b> di area 3×3 sekitarnya.</p>
-            <p>• <b class="text-pink-300">Pelangi 🌈 (5 Sebaris Lurus):</b> Tukar dengan warna apa saja untuk menghancurkan semua permata warna tersebut.</p>
+            <p>• <b class="text-pink-300">Bola Pelangi 🌈 (5 Sebaris Lurus):</b> Tukar dengan warna apa saja untuk menghancurkan semua permata warna tersebut.</p>
             <p class="text-slate-400 italic pt-0.5">*Tips: Ketuk 2× pada item spesial untuk langsung meledakkannya!</p>
+          </div>
+
+          <div class="border-t border-white/10 pt-2 space-y-1 text-[11px] text-slate-300">
+            <p class="font-bold text-white">Booster Bawah Papan (Tanpa Mengurangi Langkah):</p>
+            <p>• <b>Palu Penghancur 🔨:</b> Hancurkan 1 permata atau beri 1 hit keras ke rintangan mana saja.</p>
+            <p>• <b>Sarung Tangan Tukar 🧤:</b> Tukar bebas 2 permata bersebelahan tanpa harus langsung cocok.</p>
+            <p>• <b>Acak Papan 🔀:</b> Susun ulang seluruh posisi permata di papan.</p>
+            <p>• <b>Bom Pelangi 🌈:</b> Pilih 1 permata untuk meledakkan seluruh warna yang sama di papan.</p>
           </div>
 
           <div class="border-t border-white/10 pt-2 space-y-1 text-[11px] text-slate-300">
             <p class="font-bold text-white">Kombinasi Spesial (Tukar 2 Spesial):</p>
             <p>• <b>Roket + Roket:</b> Meluncurkan 3 roket target sekaligus!</p>
-            <p>• <b>Roket + Striped/Wrapped:</b> Roket membawa ledakan besar langsung ke target misi.</p>
-            <p>• <b>Striped + Striped:</b> Hancurkan 1 baris & 1 kolom sekaligus (+).</p>
-            <p>• <b>Striped + Wrapped:</b> Ledakan raksasa 3 baris & 3 kolom.</p>
-            <p>• <b>Wrapped + Wrapped:</b> Ledakan besar area 5×5.</p>
-            <p>• <b>Color Bomb + Spesial:</b> Ubah semua warna yang ditukar jadi item spesial tersebut lalu meledak!</p>
-            <p>• <b>Color Bomb + Color Bomb:</b> Bersihkan seluruh papan seketika.</p>
+            <p>• <b>Roket + Laser / Bom:</b> Roket membawa ledakan besar langsung ke target misi.</p>
+            <p>• <b>Laser + Laser:</b> Hancurkan 1 baris & 1 kolom sekaligus (+).</p>
+            <p>• <b>Laser + Bom:</b> Ledakan raksasa 3 baris & 3 kolom.</p>
+            <p>• <b>Bom + Bom:</b> Ledakan besar area 5×5.</p>
+            <p>• <b>Bola Pelangi + Spesial:</b> Ubah semua warna yang ditukar jadi item spesial tersebut lalu meledak!</p>
+            <p>• <b>Bola Pelangi + Bola Pelangi:</b> Bersihkan seluruh papan seketika.</p>
+          </div>
+
+          <div class="border-t border-white/10 pt-2 space-y-1 text-[11px] text-slate-300">
+            <p class="font-bold text-white">Hadiah & Koin:</p>
+            <p>• Klaim <b>Hadiah Harian</b> setiap hari (streak 7 hari) dan buka <b>Peti Bintang</b> tiap mengumpulkan <b>10 ⭐</b>.</p>
+            <p>• Gunakan <b>Koin 🪙</b> di Toko Item atau untuk membeli <b>+5 Langkah</b> saat hampir menang.</p>
           </div>
         </div>
 
@@ -810,8 +901,54 @@
     </div>
   </div>
 
-  <script src="levels.js?v=5"></script>
-  <script src="game.js?v=5"></script>
+  <!-- Modal Hadiah Harian (7 Hari Streak) -->
+  <div id="dailyModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="glass max-w-sm w-full rounded-3xl p-5 flex flex-col gap-3.5 border border-white/20 max-h-[85vh]">
+      <div class="flex justify-between items-center pb-2 border-b border-white/10">
+        <div>
+          <h2 class="text-lg font-extrabold text-amber-300">🎁 Hadiah Harian</h2>
+          <p id="dailySubtitle" class="text-[11px] text-slate-400">Masuk setiap hari untuk hadiah makin besar</p>
+        </div>
+        <button onclick="closeDailyModal()" class="text-slate-400 hover:text-white text-lg px-2 py-1">✕</button>
+      </div>
+      <div id="dailyGrid" class="grid grid-cols-3 gap-2 overflow-y-auto pr-0.5"></div>
+      <button id="claimDailyBtn" onclick="claimDailyReward()" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-slate-950 font-extrabold text-sm shadow-lg transition active:scale-95 whitespace-nowrap">
+        Klaim Hadiah Hari Ini
+      </button>
+    </div>
+  </div>
+
+  <!-- Modal Toko Item / Booster -->
+  <div id="shopModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="glass max-w-sm w-full rounded-3xl p-5 flex flex-col gap-3.5 border border-white/20 max-h-[85vh]">
+      <div class="flex justify-between items-center pb-2 border-b border-white/10">
+        <div>
+          <h2 class="text-lg font-extrabold">🛒 Toko Item</h2>
+          <p class="text-xs font-extrabold text-amber-300 tabular-nums">Saldo Kamu: 🪙 <span id="shopCoinsVal">250</span></p>
+        </div>
+        <button onclick="closeShopModal()" class="text-slate-400 hover:text-white text-lg px-2 py-1">✕</button>
+      </div>
+      <div id="shopList" class="space-y-2.5 overflow-y-auto pr-1"></div>
+    </div>
+  </div>
+
+  <!-- Modal Nyawa Habis / Isi Nyawa -->
+  <div id="livesModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
+    <div class="glass max-w-sm w-full rounded-3xl p-6 text-center flex flex-col items-center gap-4 border border-white/20 shadow-2xl">
+      <div class="text-5xl">❤️</div>
+      <div>
+        <h2 id="livesModalTitle" class="text-xl font-extrabold">Nyawa Permainan</h2>
+        <p id="livesModalSub" class="text-xs text-slate-300 mt-1 tabular-nums">5 / 5 Nyawa penuh! Siap bermain.</p>
+      </div>
+      <div class="flex gap-2.5 w-full">
+        <button onclick="closeLivesModal()" class="flex-1 py-3 rounded-xl bg-white/10 hover:bg-white/20 font-bold text-sm transition active:scale-95 whitespace-nowrap">Tutup</button>
+        <button id="refillLivesBtn" onclick="buyFullLives()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:brightness-110 font-bold text-sm shadow-lg transition active:scale-95 whitespace-nowrap tabular-nums">Isi Penuh (100 🪙)</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="levels.js?v=6"></script>
+  <script src="game.js?v=6"></script>
   <script>
     if (!window.__MYGAME_V4_READY__) {
       Promise.all([

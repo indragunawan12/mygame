@@ -80,14 +80,84 @@ function rollNaturalSpecial(chance = 0.045) {
   return "bomb";
 }
 
+const MAX_LIVES = 5;
+const LIFE_REGEN_MS = 15 * 60 * 1000;
+const EXTRA_MOVES_COST = 120;
+const REFILL_LIVES_COST = 100;
+const STAR_CHEST_GOAL = 10;
+
+const BOOSTER_DEFS = {
+  hammer: {
+    key: "hammer",
+    name: "Palu",
+    fullName: "Palu Penghancur",
+    desc: "Hancurkan 1 permata atau pukul keras rintangan apa saja.",
+    price: 80,
+    color: "#f59e0b",
+    svg: `<svg viewBox="0 0 48 48" class="w-7 h-7"><g transform="rotate(-32 24 24)"><rect x="21" y="18" width="6" height="23" rx="3" fill="#b45309" stroke="#fde68a" stroke-width="1.6"/><rect x="11" y="9" width="26" height="12" rx="4" fill="url(#g-yellow)" stroke="#ffffff" stroke-width="1.8"/><rect x="14" y="11" width="20" height="3.5" rx="1.5" fill="#ffffff" fill-opacity="0.55"/></g><circle cx="36" cy="11" r="2.5" fill="#fef08a"/></svg>`
+  },
+  glove: {
+    key: "glove",
+    name: "Tukar",
+    fullName: "Sarung Tangan Tukar",
+    desc: "Tukar bebas 2 permata bersebelahan tanpa harus langsung cocok.",
+    price: 100,
+    color: "#38bdf8",
+    svg: `<svg viewBox="0 0 48 48" class="w-7 h-7"><circle cx="24" cy="24" r="18" fill="url(#g-blue)" fill-opacity="0.22" stroke="#7dd3fc" stroke-width="1.8"/><path d="M14 19 H32 M27 14 L33 19 L27 24" fill="none" stroke="#fef08a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M34 29 H16 M21 24 L15 29 L21 34" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  shuffle: {
+    key: "shuffle",
+    name: "Acak",
+    fullName: "Acak Papan",
+    desc: "Acak ulang seluruh posisi permata di papan tanpa batas langkah.",
+    price: 60,
+    color: "#34d399",
+    svg: `<svg viewBox="0 0 48 48" class="w-7 h-7"><circle cx="24" cy="24" r="18" fill="url(#g-green)" fill-opacity="0.22" stroke="#86efac" stroke-width="1.8"/><path d="M13 18 C18 18 22 29 29 29 H34 M30 25 L35 29 L30 33" fill="none" stroke="#86efac" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 29 C18 29 22 18 29 18 H34 M30 14 L35 18 L30 22" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+  },
+  bomb: {
+    key: "bomb",
+    name: "Pelangi",
+    fullName: "Bom Pelangi",
+    desc: "Pilih 1 permata untuk meledakkan semua warna yang sama.",
+    price: 120,
+    color: "#e879f9",
+    svg: `<svg viewBox="0 0 48 48" class="w-7 h-7"><circle cx="24" cy="24" r="17" fill="url(#g-bomb)" stroke="#ffffff" stroke-width="2"/><circle cx="24" cy="12" r="2.8" fill="#fb7185"/><circle cx="34" cy="18" r="2.8" fill="#facc15"/><circle cx="34" cy="30" r="2.8" fill="#4ade80"/><circle cx="24" cy="36" r="2.8" fill="#38bdf8"/><circle cx="14" cy="30" r="2.8" fill="#c084fc"/><circle cx="14" cy="18" r="2.8" fill="#fb923c"/><circle cx="24" cy="24" r="4.5" fill="#ffffff"/></svg>`
+  }
+};
+
+const DAILY_REWARDS = [
+  { day: 1, coins: 100, booster: "hammer", qty: 1, title: "100 Koin + 1 Palu" },
+  { day: 2, coins: 120, booster: "shuffle", qty: 1, title: "120 Koin + 1 Acak" },
+  { day: 3, coins: 150, booster: "glove", qty: 1, title: "150 Koin + 1 Tukar" },
+  { day: 4, coins: 180, booster: "hammer", qty: 2, title: "180 Koin + 2 Palu" },
+  { day: 5, coins: 220, booster: "bomb", qty: 1, title: "220 Koin + 1 Pelangi" },
+  { day: 6, coins: 260, booster: "glove", qty: 2, title: "260 Koin + 2 Tukar" },
+  { day: 7, coins: 500, allBoosters: 2, title: "500 Koin + Semua ×2" }
+];
+
 let playerState = {
   username: null,
   passwordHash: null,
   unlockedLevel: 1,
   highScore: 0,
   levelScores: {},
+  levelStars: {},
   hintEnabled: true,
-  soundEnabled: true
+  soundEnabled: true,
+  coins: 250,
+  lives: MAX_LIVES,
+  lastLifeTs: Date.now(),
+  boosters: {
+    hammer: 3,
+    glove: 2,
+    shuffle: 3,
+    bomb: 2
+  },
+  dailyReward: {
+    lastClaimDate: null,
+    streak: 0
+  },
+  claimedStarChests: 0
 };
 
 let currentLevel = 1;
@@ -113,6 +183,9 @@ let comboToastTimer = null;
 let nextTileUid = 1;
 const tileDomMap = new Map();
 let cachedBoardSize = 360;
+let activeBooster = null;
+let boosterSwapFirst = null;
+let lifeLossCharged = false;
 
 function allocUid() {
   return nextTileUid++;
@@ -680,12 +753,43 @@ function loadLocalState() {
     try {
       const parsed = JSON.parse(saved);
       playerState = { ...playerState, ...parsed };
+      if (!parsed.boosters || typeof parsed.boosters !== "object") {
+        playerState.boosters = { hammer: 3, glove: 2, shuffle: 3, bomb: 2 };
+      } else {
+        playerState.boosters = {
+          hammer: Number(parsed.boosters.hammer ?? 3),
+          glove: Number(parsed.boosters.glove ?? 2),
+          shuffle: Number(parsed.boosters.shuffle ?? 3),
+          bomb: Number(parsed.boosters.bomb ?? 2)
+        };
+      }
+      if (!parsed.dailyReward || typeof parsed.dailyReward !== "object") {
+        playerState.dailyReward = { lastClaimDate: null, streak: 0 };
+      }
+      if (!parsed.levelStars || typeof parsed.levelStars !== "object") {
+        playerState.levelStars = {};
+      }
     } catch (e) {}
   }
   if (typeof playerState.soundEnabled !== "boolean") playerState.soundEnabled = true;
   if (typeof playerState.hintEnabled !== "boolean") playerState.hintEnabled = true;
+  if (typeof playerState.coins !== "number" || Number.isNaN(playerState.coins)) playerState.coins = 250;
+  if (typeof playerState.lives !== "number" || Number.isNaN(playerState.lives)) playerState.lives = MAX_LIVES;
+  if (typeof playerState.lastLifeTs !== "number") playerState.lastLifeTs = Date.now();
+  if (typeof playerState.claimedStarChests !== "number") playerState.claimedStarChests = 0;
+
+  // Backfill bintang dari skor level terdahulu
+  Object.entries(playerState.levelScores || {}).forEach(([lvlStr, sc]) => {
+    const lNum = Number(lvlStr);
+    if (lNum > 0 && sc > 0 && !playerState.levelStars[lNum]) {
+      playerState.levelStars[lNum] = calculateStars(sc, lNum, getLevelConfig(lNum));
+    }
+  });
+
+  syncLivesRegen();
   currentLevel = playerState.unlockedLevel || 1;
   updateHeaderUI();
+  updateBoosterUI();
   updateHintButtonUI();
   updateSoundButtonUI();
   pullFromCloudOnBoot();
@@ -813,6 +917,9 @@ function resumeOrStartLevel() {
         selectedTile = null;
         hintPair = null;
         isAnimating = false;
+        activeBooster = null;
+        boosterSwapFirst = null;
+        lifeLossCharged = false;
 
         document.getElementById("resultModal").classList.add("hidden");
         document.getElementById("resultModal").classList.remove("flex");
@@ -821,6 +928,7 @@ function resumeOrStartLevel() {
 
         resetSpriteStage();
         updateMissionUI(true);
+        updateBoosterUI();
         resizeBoardToFit();
         renderBoardSockets();
         renderHoleLogos();
@@ -968,6 +1076,9 @@ async function startLevel(lvl) {
   selectedTile = null;
   hintPair = null;
   isAnimating = false;
+  activeBooster = null;
+  boosterSwapFirst = null;
+  lifeLossCharged = false;
 
   document.getElementById("resultModal").classList.add("hidden");
   document.getElementById("resultModal").classList.remove("flex");
@@ -1060,6 +1171,7 @@ async function startLevel(lvl) {
 
   resetSpriteStage();
   updateMissionUI(true);
+  updateBoosterUI();
   resizeBoardToFit();
   renderBoardSockets();
   renderHoleLogos();
@@ -1154,6 +1266,11 @@ function createTileSprite(cell, r, c) {
   el.addEventListener("pointerdown", (e) => {
     const curR = Number(el.dataset.r);
     const curC = Number(el.dataset.c);
+    if (activeBooster) {
+      if (e.cancelable) e.preventDefault();
+      handleBoosterTileClick(curR, curC);
+      return;
+    }
     if (!isSwappableCell(curR, curC)) return;
     handlePointerDown(e, curR, curC, el);
   });
@@ -1307,7 +1424,9 @@ function updateSelectionAndHintDOM() {
       const el = tileDomMap.get(cell.uid);
       if (!el) continue;
 
-      const isSelected = selectedTile && selectedTile.r === r && selectedTile.c === c;
+      const isSelected =
+        (selectedTile && selectedTile.r === r && selectedTile.c === c) ||
+        (boosterSwapFirst && boosterSwapFirst.r === r && boosterSwapFirst.c === c);
       el.classList.toggle("tile-selected", Boolean(isSelected));
 
       let isHint = false;
@@ -2702,10 +2821,17 @@ async function checkGameState(runId) {
       playerState.unlockedLevel = currentLevel + 1;
     }
 
+    const starsEarned = calculateStars(finalScore, currentLevel, levelConfig);
+    const coinsEarned = 40 + starsEarned * 15 + remainingMoves * 5;
+    playerState.coins = (playerState.coins || 0) + coinsEarned;
+
+    if (!playerState.levelStars[currentLevel] || starsEarned > playerState.levelStars[currentLevel]) {
+      playerState.levelStars[currentLevel] = starsEarned;
+    }
+
     updateHeaderUI();
     syncToCloud();
 
-    const starsEarned = calculateStars(finalScore, currentLevel, levelConfig);
     const starsContainer = document.getElementById("resultStars");
     if (starsContainer) {
       starsContainer.innerHTML = [1, 2, 3]
@@ -2724,21 +2850,44 @@ async function checkGameState(runId) {
       bonus > 0
         ? `Skor: ${finalScore.toLocaleString("id-ID")} (Bonus Sisa Langkah +${bonus.toLocaleString("id-ID")})`
         : `Skor akhir kamu: ${finalScore.toLocaleString("id-ID")}`;
+
+    const rewardEl = document.getElementById("resultRewardText");
+    if (rewardEl) {
+      rewardEl.textContent = `+${coinsEarned} 🪙 Koin Hadiah`;
+      rewardEl.classList.remove("hidden");
+    }
+    const extraBtn = document.getElementById("extraMovesBtn");
+    if (extraBtn) extraBtn.classList.add("hidden");
+    document.getElementById("retryLevelBtn").textContent = "Main Lagi";
     document.getElementById("nextLevelBtn").classList.remove("hidden");
 
     playWinSound();
     spawnConfetti();
     showResultModal();
   } else if (moves <= 0) {
+    if (!lifeLossCharged) {
+      consumeLife();
+      lifeLossCharged = true;
+    }
     clearBoardSession();
     const starsContainer = document.getElementById("resultStars");
     if (starsContainer) {
       starsContainer.classList.add("hidden");
       starsContainer.classList.remove("flex");
     }
+    const rewardEl = document.getElementById("resultRewardText");
+    if (rewardEl) rewardEl.classList.add("hidden");
+
+    const extraBtn = document.getElementById("extraMovesBtn");
+    if (extraBtn) {
+      extraBtn.classList.remove("hidden");
+      extraBtn.textContent = `+5 Langkah (${EXTRA_MOVES_COST} 🪙)`;
+    }
+
     document.getElementById("resultIcon").textContent = "😢";
     document.getElementById("resultTitle").textContent = "Langkah Habis!";
-    document.getElementById("resultSub").textContent = "Coba lagi, manfaatkan kombo permen spesial untuk skor lebih tinggi!";
+    document.getElementById("resultSub").textContent = "Tambah +5 langkah untuk melanjutkan, atau ulangi level ini.";
+    document.getElementById("retryLevelBtn").textContent = "Ulangi Level";
     document.getElementById("nextLevelBtn").classList.add("hidden");
     playLoseSound();
     showResultModal();
@@ -2751,7 +2900,45 @@ function showResultModal() {
   modal.classList.add("flex");
 }
 
+function buyExtraMoves() {
+  if (playerState.coins < EXTRA_MOVES_COST) {
+    showCombo("KOIN KURANG! 🪙");
+    openShopModal();
+    return;
+  }
+  playerState.coins -= EXTRA_MOVES_COST;
+  if (lifeLossCharged) {
+    refundLife();
+    lifeLossCharged = false;
+  }
+  moves += 5;
+  isAnimating = false;
+  saveLocalState();
+  updateHeaderUI();
+  updateMovesUI();
+  saveBoardSession();
+  document.getElementById("resultModal").classList.add("hidden");
+  document.getElementById("resultModal").classList.remove("flex");
+  playSpecialSpawnSound();
+  showCombo("+5 LANGKAH! 🔥");
+  scheduleHint();
+}
+
+function retryAfterResult() {
+  if (playerState.lives <= 0) {
+    document.getElementById("resultModal").classList.add("hidden");
+    document.getElementById("resultModal").classList.remove("flex");
+    openLivesModal();
+    return;
+  }
+  startLevel(currentLevel);
+}
+
 function restartLevel() {
+  if (playerState.lives <= 0) {
+    openLivesModal();
+    return;
+  }
   startLevel(currentLevel);
 }
 
@@ -2783,11 +2970,655 @@ function showCombo(val) {
   }, 950);
 }
 
+// ==========================================
+// SISTEM EKONOMI: NYAWA, KOIN, HADIAH HARIAN, PETI BINTANG & TOKO
+// ==========================================
+function syncLivesRegen() {
+  if (playerState.lives >= MAX_LIVES) {
+    playerState.lives = MAX_LIVES;
+    playerState.lastLifeTs = Date.now();
+    return;
+  }
+  const now = Date.now();
+  const elapsed = Math.max(0, now - (playerState.lastLifeTs || now));
+  const gained = Math.floor(elapsed / LIFE_REGEN_MS);
+  if (gained > 0) {
+    playerState.lives = Math.min(MAX_LIVES, playerState.lives + gained);
+    if (playerState.lives >= MAX_LIVES) {
+      playerState.lastLifeTs = now;
+    } else {
+      playerState.lastLifeTs = (playerState.lastLifeTs || now) + gained * LIFE_REGEN_MS;
+    }
+    saveLocalState();
+  }
+}
+
+function consumeLife() {
+  syncLivesRegen();
+  if (playerState.lives === MAX_LIVES) {
+    playerState.lastLifeTs = Date.now();
+  }
+  playerState.lives = Math.max(0, playerState.lives - 1);
+  saveLocalState();
+  updateHeaderUI();
+}
+
+function refundLife() {
+  playerState.lives = Math.min(MAX_LIVES, (playerState.lives || 0) + 1);
+  if (playerState.lives >= MAX_LIVES) playerState.lastLifeTs = Date.now();
+  saveLocalState();
+  updateHeaderUI();
+}
+
+function formatLifeTimerText() {
+  if (playerState.lives >= MAX_LIVES) return "";
+  const elapsed = Math.max(0, Date.now() - (playerState.lastLifeTs || Date.now()));
+  const remMs = Math.max(0, LIFE_REGEN_MS - (elapsed % LIFE_REGEN_MS));
+  const mins = Math.floor(remMs / 60000);
+  const secs = Math.floor((remMs % 60000) / 1000);
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function getTotalStars() {
+  return Object.values(playerState.levelStars || {}).reduce((acc, s) => acc + (Number(s) || 0), 0);
+}
+
+function getStarChestProgress() {
+  const total = getTotalStars();
+  const claimed = playerState.claimedStarChests || 0;
+  return Math.max(0, total - claimed * STAR_CHEST_GOAL);
+}
+
+function getTodayDateKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function getYesterdayDateKey() {
+  const d = new Date(Date.now() - 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function canClaimDailyReward() {
+  return playerState.dailyReward?.lastClaimDate !== getTodayDateKey();
+}
+
+function getDailyStreakState() {
+  const dr = playerState.dailyReward || { lastClaimDate: null, streak: 0 };
+  const today = getTodayDateKey();
+  const yesterday = getYesterdayDateKey();
+
+  if (dr.lastClaimDate === today) {
+    const claimedDays = Math.min(7, Math.max(1, dr.streak || 1));
+    return { canClaim: false, nextDayIndex: claimedDays, claimedDays };
+  }
+  if (dr.lastClaimDate === yesterday) {
+    const nextIdx = (dr.streak || 0) % 7;
+    return { canClaim: true, nextDayIndex: nextIdx, claimedDays: nextIdx };
+  }
+  return { canClaim: true, nextDayIndex: 0, claimedDays: 0 };
+}
+
+function openDailyModal() {
+  playSelectSound();
+  renderDailyModal();
+  const modal = document.getElementById("dailyModal");
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+}
+
+function closeDailyModal() {
+  document.getElementById("dailyModal").classList.add("hidden");
+  document.getElementById("dailyModal").classList.remove("flex");
+}
+
+function renderDailyModal() {
+  const grid = document.getElementById("dailyGrid");
+  const btn = document.getElementById("claimDailyBtn");
+  const sub = document.getElementById("dailySubtitle");
+  if (!grid || !btn) return;
+
+  const { canClaim, nextDayIndex, claimedDays } = getDailyStreakState();
+  sub.textContent = canClaim
+    ? `Hari ke-${nextDayIndex + 1} siap diklaim sekarang!`
+    : `Hadiah hari ini sudah diklaim. Kembali lagi besok!`;
+
+  grid.innerHTML = DAILY_REWARDS.map((item, idx) => {
+    const isClaimed = idx < claimedDays;
+    const isToday = canClaim && idx === nextDayIndex;
+    const spanClass = idx === 6 ? "col-span-3" : "";
+    const stateClass = isToday
+      ? "bg-amber-400/20 border-amber-300 text-white shadow-lg"
+      : isClaimed
+      ? "bg-emerald-500/15 border-emerald-400/40 text-emerald-200"
+      : "bg-white/5 border-white/10 text-slate-300";
+
+    return `
+      <div class="${spanClass} p-2.5 rounded-2xl border ${stateClass} flex flex-col items-center justify-center text-center gap-1">
+        <span class="text-[10px] font-extrabold uppercase tracking-wide ${isToday ? "text-amber-300" : "text-slate-400"}">
+          Hari ${item.day}
+        </span>
+        <span class="text-lg leading-none">${idx === 6 ? "👑" : isClaimed ? "✅" : "🎁"}</span>
+        <span class="text-[11px] font-bold leading-tight">${item.title}</span>
+      </div>
+    `;
+  }).join("");
+
+  if (canClaim) {
+    btn.disabled = false;
+    btn.textContent = `Klaim Hadiah Hari ${nextDayIndex + 1}`;
+    btn.className = "w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 hover:brightness-110 text-slate-950 font-extrabold text-sm shadow-lg transition active:scale-95 whitespace-nowrap";
+  } else {
+    btn.disabled = true;
+    btn.textContent = "✓ Sudah Diklaim Hari Ini";
+    btn.className = "w-full py-3.5 rounded-2xl bg-white/10 text-slate-400 font-bold text-sm cursor-not-allowed whitespace-nowrap";
+  }
+}
+
+function claimDailyReward() {
+  const { canClaim, nextDayIndex } = getDailyStreakState();
+  if (!canClaim) return;
+
+  const reward = DAILY_REWARDS[nextDayIndex];
+  playerState.coins = (playerState.coins || 0) + reward.coins;
+  if (reward.allBoosters) {
+    Object.keys(playerState.boosters).forEach((k) => {
+      playerState.boosters[k] = (playerState.boosters[k] || 0) + reward.allBoosters;
+    });
+  } else if (reward.booster) {
+    playerState.boosters[reward.booster] = (playerState.boosters[reward.booster] || 0) + reward.qty;
+  }
+
+  playerState.dailyReward = {
+    lastClaimDate: getTodayDateKey(),
+    streak: nextDayIndex + 1
+  };
+
+  saveLocalState();
+  updateHeaderUI();
+  updateBoosterUI();
+  renderDailyModal();
+  playWinSound();
+  spawnConfetti();
+}
+
+function claimOrInspectStarChest() {
+  const prog = getStarChestProgress();
+  if (prog >= STAR_CHEST_GOAL) {
+    playerState.claimedStarChests = (playerState.claimedStarChests || 0) + 1;
+    playerState.coins = (playerState.coins || 0) + 150;
+    playerState.boosters.hammer = (playerState.boosters.hammer || 0) + 1;
+    playerState.boosters.bomb = (playerState.boosters.bomb || 0) + 1;
+    saveLocalState();
+    updateHeaderUI();
+    updateBoosterUI();
+    playWinSound();
+    spawnConfetti();
+    const chestSub = document.getElementById("homeChestSub");
+    if (chestSub) chestSub.textContent = "+150 🪙 +2 Item!";
+    setTimeout(updateHeaderUI, 2200);
+  } else {
+    playSelectSound();
+    const need = STAR_CHEST_GOAL - prog;
+    const chestSub = document.getElementById("homeChestSub");
+    if (chestSub) {
+      chestSub.textContent = `Kurang ${need} ⭐ lagi`;
+      setTimeout(updateHeaderUI, 1600);
+    }
+  }
+}
+
+function openShopModal() {
+  playSelectSound();
+  renderShopModal();
+  const modal = document.getElementById("shopModal");
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+}
+
+function closeShopModal() {
+  document.getElementById("shopModal").classList.add("hidden");
+  document.getElementById("shopModal").classList.remove("flex");
+}
+
+function renderShopModal() {
+  const coinsEl = document.getElementById("shopCoinsVal");
+  const listEl = document.getElementById("shopList");
+  if (coinsEl) coinsEl.textContent = (playerState.coins || 0).toLocaleString("id-ID");
+  if (!listEl) return;
+
+  const cards = Object.values(BOOSTER_DEFS).map((b) => {
+    const owned = playerState.boosters[b.key] || 0;
+    const canAfford = playerState.coins >= b.price;
+    return `
+      <div class="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-11 h-11 rounded-xl bg-slate-900/80 border border-white/15 flex items-center justify-center shrink-0">${b.svg}</div>
+          <div class="min-w-0">
+            <p class="font-extrabold text-sm text-white truncate">${b.fullName} <span class="text-xs font-bold text-slate-400 tabular-nums">(×${owned})</span></p>
+            <p class="text-[11px] text-slate-400 leading-snug">${b.desc}</p>
+          </div>
+        </div>
+        <button onclick="buyShopItem('${b.key}')" class="px-3 py-2 rounded-xl ${canAfford ? "bg-amber-400 hover:bg-amber-300 text-slate-950" : "bg-white/10 text-slate-400"} font-extrabold text-xs whitespace-nowrap shrink-0 tabular-nums transition active:scale-95">
+          🪙 ${b.price}
+        </button>
+      </div>
+    `;
+  });
+
+  const livesFull = playerState.lives >= MAX_LIVES;
+  cards.push(`
+    <div class="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2.5">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-11 h-11 rounded-xl bg-rose-500/15 border border-rose-400/25 flex items-center justify-center shrink-0 text-2xl">❤️</div>
+        <div class="min-w-0">
+          <p class="font-extrabold text-sm text-white truncate">Isi Penuh Nyawa <span class="text-xs font-bold text-slate-400 tabular-nums">(${playerState.lives}/${MAX_LIVES})</span></p>
+          <p class="text-[11px] text-slate-400 leading-snug">Pulihkan semua nyawa permainan seketika.</p>
+        </div>
+      </div>
+      <button onclick="buyFullLives()" ${livesFull ? "disabled" : ""} class="px-3 py-2 rounded-xl ${livesFull ? "bg-white/5 text-slate-500 cursor-not-allowed" : playerState.coins >= REFILL_LIVES_COST ? "bg-rose-500 hover:bg-rose-400 text-white" : "bg-white/10 text-slate-400"} font-extrabold text-xs whitespace-nowrap shrink-0 tabular-nums transition active:scale-95">
+        ${livesFull ? "Penuh" : `🪙 ${REFILL_LIVES_COST}`}
+      </button>
+    </div>
+  `);
+
+  listEl.innerHTML = cards.join("");
+}
+
+function buyShopItem(key) {
+  const def = BOOSTER_DEFS[key];
+  if (!def) return;
+  if (playerState.coins < def.price) {
+    playInvalidSwapSound();
+    return;
+  }
+  playerState.coins -= def.price;
+  playerState.boosters[key] = (playerState.boosters[key] || 0) + 1;
+  saveLocalState();
+  updateHeaderUI();
+  updateBoosterUI();
+  renderShopModal();
+  playSpecialSpawnSound();
+}
+
+function openLivesModal() {
+  syncLivesRegen();
+  updateLivesModalUI();
+  const modal = document.getElementById("livesModal");
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+}
+
+function closeLivesModal() {
+  document.getElementById("livesModal").classList.add("hidden");
+  document.getElementById("livesModal").classList.remove("flex");
+}
+
+function updateLivesModalUI() {
+  const titleEl = document.getElementById("livesModalTitle");
+  const subEl = document.getElementById("livesModalSub");
+  const btn = document.getElementById("refillLivesBtn");
+  if (!titleEl || !subEl || !btn) return;
+
+  if (playerState.lives >= MAX_LIVES) {
+    titleEl.textContent = "Nyawa Penuh";
+    subEl.textContent = `${MAX_LIVES} / ${MAX_LIVES} Nyawa tersedia. Siap bermain!`;
+    btn.disabled = true;
+    btn.textContent = "Sudah Penuh";
+    btn.className = "flex-1 py-3 rounded-xl bg-white/10 text-slate-400 font-bold text-sm cursor-not-allowed whitespace-nowrap";
+  } else {
+    titleEl.textContent = playerState.lives <= 0 ? "Nyawa Habis!" : "Isi Nyawa";
+    subEl.textContent = `${playerState.lives} / ${MAX_LIVES} Nyawa · +1 lagi dalam ${formatLifeTimerText()}`;
+    btn.disabled = false;
+    btn.textContent = `Isi Penuh (${REFILL_LIVES_COST} 🪙)`;
+    btn.className = "flex-1 py-3 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:brightness-110 font-bold text-sm shadow-lg transition active:scale-95 whitespace-nowrap tabular-nums";
+  }
+}
+
+function buyFullLives() {
+  if (playerState.lives >= MAX_LIVES) return;
+  if (playerState.coins < REFILL_LIVES_COST) {
+    playInvalidSwapSound();
+    closeLivesModal();
+    openShopModal();
+    return;
+  }
+  playerState.coins -= REFILL_LIVES_COST;
+  playerState.lives = MAX_LIVES;
+  playerState.lastLifeTs = Date.now();
+  saveLocalState();
+  updateHeaderUI();
+  updateLivesModalUI();
+  renderShopModal();
+  playWinSound();
+  closeLivesModal();
+}
+
+// ==========================================
+// BOTTOM BAR BOOSTER GAMEPLAY
+// ==========================================
+function updateBoosterUI() {
+  const bar = document.getElementById("boosterBar");
+  const promptEl = document.getElementById("boosterPrompt");
+  const promptTextEl = document.getElementById("boosterPromptText");
+  const trayEl = document.getElementById("boardTray");
+  if (!bar) return;
+
+  bar.innerHTML = Object.values(BOOSTER_DEFS)
+    .map((b) => {
+      const qty = playerState.boosters?.[b.key] || 0;
+      const isActive = activeBooster === b.key;
+      return `
+        <button onclick="onBoosterClick('${b.key}')" class="booster-btn ${isActive ? "booster-btn-active" : "bg-white/10 hover:bg-white/15 border-white/15"} border rounded-xl py-1.5 px-1 flex flex-col items-center justify-center gap-0.5 min-h-[54px]">
+          <div class="relative flex items-center justify-center">
+            ${b.svg}
+          </div>
+          <span class="text-[11px] font-bold text-slate-100 leading-none whitespace-nowrap">${b.name}</span>
+          <span class="absolute -top-1.5 -right-1 min-w-[20px] h-[20px] px-1 rounded-full ${qty > 0 ? "bg-indigo-600 border-indigo-300/60 text-white" : "bg-amber-400 border-amber-200 text-slate-950"} border text-[10px] font-black flex items-center justify-center shadow tabular-nums">
+            ${qty > 0 ? qty : "+"}
+          </span>
+        </button>
+      `;
+    })
+    .join("");
+
+  if (trayEl) {
+    trayEl.classList.toggle("board-booster-armed", Boolean(activeBooster));
+  }
+
+  if (promptEl && promptTextEl) {
+    if (activeBooster) {
+      if (activeBooster === "hammer") {
+        promptTextEl.textContent = "🔨 Ketuk 1 permata atau rintangan untuk dihancurkan";
+      } else if (activeBooster === "glove") {
+        promptTextEl.textContent = boosterSwapFirst
+          ? "🧤 Sekarang ketuk permata di sebelahnya untuk ditukar"
+          : "🧤 Ketuk permata pertama yang ingin ditukar bebas";
+      } else if (activeBooster === "bomb") {
+        promptTextEl.textContent = "🌈 Ketuk 1 warna permata untuk diledakkan semua";
+      }
+      promptEl.classList.remove("hidden");
+      promptEl.classList.add("flex");
+    } else {
+      promptEl.classList.add("hidden");
+      promptEl.classList.remove("flex");
+    }
+  }
+}
+
+function cancelActiveBooster() {
+  activeBooster = null;
+  boosterSwapFirst = null;
+  updateBoosterUI();
+  updateSelectionAndHintDOM();
+}
+
+function onBoosterClick(key) {
+  if (isAnimating || moves <= 0) return;
+
+  if (activeBooster === key) {
+    cancelActiveBooster();
+    playSelectSound();
+    return;
+  }
+
+  const qty = playerState.boosters?.[key] || 0;
+  if (qty <= 0) {
+    openShopModal();
+    return;
+  }
+
+  if (key === "shuffle") {
+    activeBooster = null;
+    boosterSwapFirst = null;
+    playerState.boosters.shuffle = Math.max(0, qty - 1);
+    saveLocalState();
+    updateBoosterUI();
+    playSpecialSpawnSound();
+    showCombo("ACAK PAPAN! 🔀");
+    shuffleBoard(true);
+    syncBoardDOM({ shuffleMode: true });
+    saveBoardSession();
+    clearHint();
+    scheduleHint();
+    return;
+  }
+
+  selectedTile = null;
+  boosterSwapFirst = null;
+  activeBooster = key;
+  playSelectSound();
+  updateBoosterUI();
+  updateSelectionAndHintDOM();
+}
+
+async function handleBoosterTileClick(r, c) {
+  if (!activeBooster || isAnimating || moves <= 0) return;
+  const runId = activeRunId;
+
+  if (activeBooster === "hammer") {
+    if (!isValidCell(r, c)) {
+      playInvalidSwapSound();
+      return;
+    }
+    playerState.boosters.hammer = Math.max(0, (playerState.boosters.hammer || 0) - 1);
+    cancelActiveBooster();
+    saveLocalState();
+    updateBoosterUI();
+
+    isAnimating = true;
+    clearHint();
+    const cell = board[r][c];
+    spawnShockwave(r, c, "#facc15", 2.0);
+    triggerBoardShake();
+
+    if (isObstacleType(cell.type)) {
+      playCrackSound();
+      playExplosionSound();
+      const def = OBSTACLE_DEFS[String(cell.type)];
+      cell.hp = (cell.hp || 1) - 1;
+      spawnParticles(r, c, def.color, cell.hp > 0 ? "RETAK!" : `+${def.points}`, 10);
+
+      if (cell.hp > 0) {
+        cell.justHit = true;
+        score += 35;
+        updateMissionUI();
+        syncBoardDOM();
+        await sleep(240);
+      } else {
+        const obsSvg = buildObstacleSvg(cell.type, 1);
+        if (cell.type === -2) iceRemaining = Math.max(0, iceRemaining - 1);
+        else if (cell.type === -3) jellyRemaining = Math.max(0, jellyRemaining - 1);
+        else if (cell.type === -4) boxRemaining = Math.max(0, boxRemaining - 1);
+        else if (cell.type === -5) stoneRemaining = Math.max(0, stoneRemaining - 1);
+
+        flyCollectToHud(r, c, obsSvg);
+        cell.ice = false;
+        cell.jelly = false;
+        cell.destroying = true;
+        score += def.points;
+        updateMissionUI();
+        syncBoardDOM();
+        await sleep(240);
+        if (runId !== activeRunId) return;
+        cell.destroying = false;
+        cell.type = null;
+        cell.special = null;
+        cell.uid = null;
+        cell.hp = 0;
+        await applyGravityAndCascade(1, runId);
+      }
+      if (runId !== activeRunId) return;
+      await finishTurn(runId);
+      return;
+    }
+
+    playExplosionSound();
+    await destroySetWithChainReaction(new Set([`${r},${c}`]), 1, runId);
+    if (runId !== activeRunId) return;
+    await applyGravityAndCascade(2, runId);
+    if (runId !== activeRunId) return;
+    await finishTurn(runId);
+    return;
+  }
+
+  if (activeBooster === "bomb") {
+    if (!isSwappableCell(r, c)) {
+      playInvalidSwapSound();
+      return;
+    }
+    const targetType = board[r][c].type;
+    playerState.boosters.bomb = Math.max(0, (playerState.boosters.bomb || 0) - 1);
+    cancelActiveBooster();
+    saveLocalState();
+    updateBoosterUI();
+
+    isAnimating = true;
+    clearHint();
+    playColorBombSound();
+    spawnShockwave(r, c, "#e879f9", 2.4);
+
+    const beamColor = PARTICLE_COLORS[targetType] || "#ec4899";
+    const toDestroy = new Set();
+    for (let rr = 0; rr < BOARD_SIZE; rr++) {
+      for (let cc = 0; cc < BOARD_SIZE; cc++) {
+        if (board[rr][cc]?.type === targetType) {
+          spawnColorZapBeam(r, c, rr, cc, beamColor);
+          toDestroy.add(`${rr},${cc}`);
+        }
+      }
+    }
+    await sleep(160);
+    if (runId !== activeRunId) return;
+    await destroySetWithChainReaction(toDestroy, 1, runId);
+    if (runId !== activeRunId) return;
+    await applyGravityAndCascade(2, runId);
+    if (runId !== activeRunId) return;
+    await finishTurn(runId);
+    return;
+  }
+
+  if (activeBooster === "glove") {
+    if (!isSwappableCell(r, c)) {
+      playInvalidSwapSound();
+      return;
+    }
+    if (!boosterSwapFirst) {
+      boosterSwapFirst = { r, c };
+      playSelectSound();
+      updateBoosterUI();
+      updateSelectionAndHintDOM();
+      return;
+    }
+    if (boosterSwapFirst.r === r && boosterSwapFirst.c === c) {
+      boosterSwapFirst = null;
+      updateBoosterUI();
+      updateSelectionAndHintDOM();
+      return;
+    }
+    const isAdj = Math.abs(boosterSwapFirst.r - r) + Math.abs(boosterSwapFirst.c - c) === 1;
+    if (!isAdj) {
+      boosterSwapFirst = { r, c };
+      playSelectSound();
+      updateBoosterUI();
+      updateSelectionAndHintDOM();
+      return;
+    }
+
+    const r1 = boosterSwapFirst.r;
+    const c1 = boosterSwapFirst.c;
+    playerState.boosters.glove = Math.max(0, (playerState.boosters.glove || 0) - 1);
+    cancelActiveBooster();
+    saveLocalState();
+    updateBoosterUI();
+
+    isAnimating = true;
+    clearHint();
+    playSwapSound();
+    swapData(r1, c1, r, c);
+    spawnParticles((r1 + r) / 2, (c1 + c) / 2, "#38bdf8", null, 6);
+    syncBoardDOM({ swapMode: true });
+    await sleep(220);
+    if (runId !== activeRunId) return;
+
+    const comboHandled = await handleSpecialSwapCombo(r1, c1, r, c, board[r1][c1], board[r][c], runId);
+    if (runId !== activeRunId) return;
+    if (comboHandled) {
+      await applyGravityAndCascade(2, runId);
+      if (runId !== activeRunId) return;
+      await finishTurn(runId);
+      return;
+    }
+
+    const matchData = analyzeMatches();
+    if (matchData.cells.length > 0) {
+      await processMatchesCascade(matchData, 1, runId);
+      if (runId !== activeRunId) return;
+    }
+    await finishTurn(runId);
+  }
+}
+
 function updateHeaderUI() {
+  syncLivesRegen();
   const highStr = playerState.highScore.toLocaleString("id-ID");
   document.getElementById("highScore").textContent = highStr;
   document.getElementById("homeHighScore").textContent = highStr;
   document.getElementById("homeLevelDisplay").textContent = playerState.unlockedLevel;
+
+  const totalStars = getTotalStars();
+  const starsEl = document.getElementById("homeTotalStars");
+  if (starsEl) starsEl.textContent = `${totalStars} ⭐`;
+
+  const coinsStr = (playerState.coins || 0).toLocaleString("id-ID");
+  const homeCoinsEl = document.getElementById("homeCoinsVal");
+  const gameCoinsEl = document.getElementById("gameCoinsVal");
+  const shopCoinsEl = document.getElementById("shopCoinsVal");
+  if (homeCoinsEl) homeCoinsEl.textContent = coinsStr;
+  if (gameCoinsEl) gameCoinsEl.textContent = coinsStr;
+  if (shopCoinsEl) shopCoinsEl.textContent = coinsStr;
+
+  const livesEl = document.getElementById("homeLivesVal");
+  const livesTimerEl = document.getElementById("homeLivesTimer");
+  if (livesEl) livesEl.textContent = playerState.lives;
+  if (livesTimerEl) {
+    if (playerState.lives < MAX_LIVES) {
+      livesTimerEl.textContent = formatLifeTimerText();
+      livesTimerEl.classList.remove("hidden");
+    } else {
+      livesTimerEl.classList.add("hidden");
+    }
+  }
+
+  const dailyBtn = document.getElementById("homeDailyBtn");
+  const dailySub = document.getElementById("homeDailySub");
+  const dailyState = getDailyStreakState();
+  if (dailySub && dailyBtn) {
+    if (dailyState.canClaim) {
+      dailySub.textContent = `Hari ${dailyState.nextDayIndex + 1} · Klaim!`;
+      dailySub.className = "text-[10px] font-extrabold text-amber-300 whitespace-nowrap tabular-nums";
+      dailyBtn.classList.add("border-amber-400/50", "bg-amber-400/10");
+    } else {
+      dailySub.textContent = "Sudah Diklaim";
+      dailySub.className = "text-[10px] font-bold text-slate-400 whitespace-nowrap";
+      dailyBtn.classList.remove("border-amber-400/50", "bg-amber-400/10");
+    }
+  }
+
+  const chestBtn = document.getElementById("homeChestBtn");
+  const chestSub = document.getElementById("homeChestSub");
+  const chestProg = getStarChestProgress();
+  if (chestSub && chestBtn) {
+    if (chestProg >= STAR_CHEST_GOAL) {
+      chestSub.textContent = "Siap Buka!";
+      chestSub.className = "text-[10px] font-extrabold text-emerald-300 whitespace-nowrap";
+      chestBtn.classList.add("border-emerald-400/50", "bg-emerald-500/10");
+    } else {
+      chestSub.textContent = `${chestProg} / ${STAR_CHEST_GOAL} ⭐`;
+      chestSub.className = "text-[10px] font-bold text-sky-300 whitespace-nowrap tabular-nums";
+      chestBtn.classList.remove("border-emerald-400/50", "bg-emerald-500/10");
+    }
+  }
 
   const authLabel = document.getElementById("authBtnLabel");
   const statusEl = document.getElementById("syncStatus");
@@ -2795,11 +3626,11 @@ function updateHeaderUI() {
   if (playerState.username) {
     authLabel.textContent = `@${playerState.username}`;
     statusEl.textContent = `Halo, @${playerState.username}`;
-    statusEl.className = "text-xs text-emerald-400 mt-1.5 font-semibold";
+    statusEl.className = "text-xs text-emerald-400 mt-1 font-semibold";
   } else {
     authLabel.textContent = "Login";
     statusEl.textContent = "Main sebagai Tamu";
-    statusEl.className = "text-xs text-slate-400 mt-1.5";
+    statusEl.className = "text-xs text-slate-400 mt-1";
   }
 
   const playBtnText = document.getElementById("playBtnText");
@@ -2826,22 +3657,30 @@ function openLevelModal() {
 
   for (let i = 1; i <= maxShow; i++) {
     const unlocked = i <= playerState.unlockedLevel;
+    const stars = playerState.levelStars?.[i] || 0;
     const btn = document.createElement("button");
-    btn.className = `py-2.5 rounded-xl text-xs font-extrabold border transition active:scale-95 tabular-nums ${
+    btn.className = `py-2 rounded-xl text-xs font-extrabold border transition active:scale-95 tabular-nums flex flex-col items-center justify-center gap-0.5 ${
       i === currentLevel
         ? "bg-amber-400 text-slate-950 border-amber-300"
         : unlocked
         ? "bg-white/10 hover:bg-white/20 border-white/15 text-white"
         : "bg-slate-900/60 border-white/5 text-slate-600 cursor-not-allowed"
     }`;
-    btn.textContent = unlocked ? i : "🔒";
     if (unlocked) {
+      const starStr = stars > 0 ? "⭐".repeat(stars) + "☆".repeat(3 - stars) : "☆☆☆";
+      btn.innerHTML = `<span>${i}</span><span class="text-[9px] leading-none opacity-90">${starStr}</span>`;
       btn.onclick = () => {
         playSelectSound();
         closeLevelModal();
+        if (playerState.lives <= 0) {
+          openLivesModal();
+          return;
+        }
         showGameScreen();
         startLevel(i);
       };
+    } else {
+      btn.textContent = "🔒";
     }
     grid.appendChild(btn);
   }
@@ -3001,6 +3840,19 @@ function showGameScreen() {
 }
 
 function enterGameFromHome() {
+  syncLivesRegen();
+  const savedSession = localStorage.getItem("mygame_active_board_v1");
+  let hasActiveBoard = false;
+  if (savedSession) {
+    try {
+      const s = JSON.parse(savedSession);
+      if (s && s.board && s.moves > 0) hasActiveBoard = true;
+    } catch (e) {}
+  }
+  if (!hasActiveBoard && playerState.lives <= 0) {
+    openLivesModal();
+    return;
+  }
   playSelectSound();
   showGameScreen();
   resumeOrStartLevel();
@@ -3009,6 +3861,7 @@ function enterGameFromHome() {
 function backToHome() {
   activeRunId++;
   isAnimating = false;
+  cancelActiveBooster();
   saveBoardSession();
   clearHint();
   document.getElementById("gameScreen").classList.add("hidden");
@@ -3016,6 +3869,17 @@ function backToHome() {
   document.getElementById("homeScreen").classList.remove("hidden");
   updateHeaderUI();
 }
+
+setInterval(() => {
+  if (playerState.lives < MAX_LIVES) {
+    syncLivesRegen();
+    updateHeaderUI();
+    const livesModal = document.getElementById("livesModal");
+    if (livesModal && !livesModal.classList.contains("hidden")) {
+      updateLivesModalUI();
+    }
+  }
+}, 1000);
 
 window.__MYGAME_V4_READY__ = true;
 loadLocalState();
