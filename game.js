@@ -1,7 +1,7 @@
 // ==========================================
 // KONFIGURASI
 // ==========================================
-const GAS_URL = "https://script.google.com/macros/s/AKfycbzUbhO5KJI8GuQ7GLbfKbXhhlVOuNvhfva7EVG0-36n-6M6s470lvsXK-aENjEE185sZg/exec";
+const GAS_URL = "https://script.google.com/macros/s/AKfycbwtyU-BNCheQ9z601mZX50cb0rSNjTkplv1W9dOn3h1zl6p5L5ylgqGvJHVccQqib5L0g/exec";
 
 // ==========================================
 // REGISTRASI PWA & INSTALL PROMPT
