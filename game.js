@@ -747,6 +747,68 @@ function spawnConfetti() {
 // ==========================================
 // PENYIMPANAN LOKAL (CACHE) & CLOUD SYNC
 // ==========================================
+function backfillLevelStarsFromScores() {
+  Object.entries(playerState.levelScores || {}).forEach(([lvlStr, sc]) => {
+    const lNum = Number(lvlStr);
+    const scoreNum = Number(sc) || 0;
+    if (lNum > 0 && scoreNum > 0) {
+      const calc = calculateStars(scoreNum, lNum, getLevelConfig(lNum));
+      playerState.levelStars[lNum] = Math.max(Number(playerState.levelStars?.[lNum]) || 0, calc);
+    }
+  });
+}
+
+function mergeCloudLevelScores(cloudScores = {}, localScores = {}) {
+  const merged = { ...(cloudScores || {}) };
+  Object.entries(localScores || {}).forEach(([k, v]) => {
+    merged[k] = Math.max(Number(merged[k]) || 0, Number(v) || 0);
+  });
+  return merged;
+}
+
+function applyCloudUserSnapshot(cloudUser) {
+  if (!cloudUser) return;
+  const cloudLevel = Number(cloudUser.level) || 1;
+  const cloudHigh = Number(cloudUser.high_score) || 0;
+
+  playerState.unlockedLevel = Math.max(playerState.unlockedLevel || 1, cloudLevel);
+  playerState.highScore = Math.max(playerState.highScore || 0, cloudHigh);
+  playerState.levelScores = mergeCloudLevelScores(cloudUser.level_scores, playerState.levelScores);
+  if (typeof cloudUser.hint_enabled === "boolean") {
+    playerState.hintEnabled = cloudUser.hint_enabled;
+  }
+  if (typeof cloudUser.coins === "number" && !Number.isNaN(cloudUser.coins)) {
+    playerState.coins = cloudUser.coins;
+  }
+  if (typeof cloudUser.lives === "number" && !Number.isNaN(cloudUser.lives)) {
+    playerState.lives = Math.max(0, Math.min(MAX_LIVES, cloudUser.lives));
+  }
+  if (typeof cloudUser.last_life_ts === "number" && !Number.isNaN(cloudUser.last_life_ts)) {
+    playerState.lastLifeTs = cloudUser.last_life_ts;
+  }
+  if (cloudUser.boosters && typeof cloudUser.boosters === "object") {
+    playerState.boosters = {
+      hammer: Number(cloudUser.boosters.hammer ?? playerState.boosters.hammer ?? 3),
+      glove: Number(cloudUser.boosters.glove ?? playerState.boosters.glove ?? 2),
+      shuffle: Number(cloudUser.boosters.shuffle ?? playerState.boosters.shuffle ?? 3),
+      bomb: Number(cloudUser.boosters.bomb ?? playerState.boosters.bomb ?? 2)
+    };
+  }
+  if (cloudUser.daily_reward && typeof cloudUser.daily_reward === "object") {
+    playerState.dailyReward = cloudUser.daily_reward;
+  }
+  if (typeof cloudUser.claimed_star_chests === "number" && !Number.isNaN(cloudUser.claimed_star_chests)) {
+    playerState.claimedStarChests = Math.max(playerState.claimedStarChests || 0, cloudUser.claimed_star_chests);
+  }
+  if (cloudUser.level_stars && typeof cloudUser.level_stars === "object") {
+    Object.entries(cloudUser.level_stars).forEach(([k, v]) => {
+      playerState.levelStars[k] = Math.max(Number(playerState.levelStars?.[k]) || 0, Number(v) || 0);
+    });
+  }
+  backfillLevelStarsFromScores();
+  syncLivesRegen();
+}
+
 function loadLocalState() {
   const saved = localStorage.getItem("mygame_save_v1");
   if (saved) {
@@ -778,14 +840,7 @@ function loadLocalState() {
   if (typeof playerState.lastLifeTs !== "number") playerState.lastLifeTs = Date.now();
   if (typeof playerState.claimedStarChests !== "number") playerState.claimedStarChests = 0;
 
-  // Backfill bintang dari skor level terdahulu
-  Object.entries(playerState.levelScores || {}).forEach(([lvlStr, sc]) => {
-    const lNum = Number(lvlStr);
-    if (lNum > 0 && sc > 0 && !playerState.levelStars[lNum]) {
-      playerState.levelStars[lNum] = calculateStars(sc, lNum, getLevelConfig(lNum));
-    }
-  });
-
+  backfillLevelStarsFromScores();
   syncLivesRegen();
   currentLevel = playerState.unlockedLevel || 1;
   updateHeaderUI();
@@ -801,7 +856,7 @@ async function pullFromCloudOnBoot() {
   const statusEl = document.getElementById("syncStatus");
   if (statusEl) {
     statusEl.textContent = "Menyinkronkan progres...";
-    statusEl.className = "text-xs text-amber-400 mt-1.5";
+    statusEl.className = "text-xs text-amber-400 mt-1";
   }
 
   try {
@@ -814,25 +869,25 @@ async function pullFromCloudOnBoot() {
         password_hash: playerState.passwordHash,
         local_level: playerState.unlockedLevel,
         local_high_score: playerState.highScore,
-        local_level_scores: playerState.levelScores
+        local_level_scores: playerState.levelScores,
+        coins: playerState.coins,
+        lives: playerState.lives,
+        last_life_ts: playerState.lastLifeTs,
+        boosters: playerState.boosters,
+        daily_reward: playerState.dailyReward,
+        claimed_star_chests: playerState.claimedStarChests,
+        level_stars: playerState.levelStars
       })
     });
     const data = await res.json();
 
     if (data.status === "success" && data.user) {
-      const cloudLevel = Number(data.user.level) || 1;
-      const cloudHigh = Number(data.user.high_score) || 0;
       const prevUnlocked = playerState.unlockedLevel;
-
-      playerState.unlockedLevel = Math.max(playerState.unlockedLevel, cloudLevel);
-      playerState.highScore = Math.max(playerState.highScore, cloudHigh);
-      playerState.levelScores = { ...(data.user.level_scores || {}), ...playerState.levelScores };
-      if (typeof data.user.hint_enabled === "boolean") {
-        playerState.hintEnabled = data.user.hint_enabled;
-      }
+      applyCloudUserSnapshot(data.user);
 
       saveLocalState();
       updateHeaderUI();
+      updateBoosterUI();
       updateHintButtonUI();
 
       if (playerState.unlockedLevel > prevUnlocked) {
@@ -958,7 +1013,7 @@ async function syncToCloud() {
   const statusEl = document.getElementById("syncStatus");
   if (statusEl) {
     statusEl.textContent = "Menyimpan progres...";
-    statusEl.className = "text-xs text-amber-400 mt-1.5";
+    statusEl.className = "text-xs text-amber-400 mt-1";
   }
 
   try {
@@ -972,18 +1027,25 @@ async function syncToCloud() {
         level: playerState.unlockedLevel,
         high_score: playerState.highScore,
         level_scores: playerState.levelScores,
-        hint_enabled: playerState.hintEnabled
+        hint_enabled: playerState.hintEnabled,
+        coins: playerState.coins,
+        lives: playerState.lives,
+        last_life_ts: playerState.lastLifeTs,
+        boosters: playerState.boosters,
+        daily_reward: playerState.dailyReward,
+        claimed_star_chests: playerState.claimedStarChests,
+        level_stars: playerState.levelStars
       })
     });
     const data = await res.json();
     if (data.status === "success" && statusEl) {
       statusEl.textContent = `Halo, @${playerState.username}`;
-      statusEl.className = "text-xs text-emerald-400 mt-1.5 font-semibold";
+      statusEl.className = "text-xs text-emerald-400 mt-1 font-semibold";
     }
   } catch (err) {
     if (statusEl) {
       statusEl.textContent = `Halo, @${playerState.username}`;
-      statusEl.className = "text-xs text-slate-400 mt-1.5";
+      statusEl.className = "text-xs text-slate-400 mt-1";
     }
   }
 }
@@ -3215,7 +3277,7 @@ function buyExtraMoves() {
   }
   moves += 5;
   isAnimating = false;
-  saveLocalState();
+  syncToCloud();
   updateHeaderUI();
   updateMovesUI();
   saveBoardSession();
@@ -3301,14 +3363,14 @@ function consumeLife() {
     playerState.lastLifeTs = Date.now();
   }
   playerState.lives = Math.max(0, playerState.lives - 1);
-  saveLocalState();
+  syncToCloud();
   updateHeaderUI();
 }
 
 function refundLife() {
   playerState.lives = Math.min(MAX_LIVES, (playerState.lives || 0) + 1);
   if (playerState.lives >= MAX_LIVES) playerState.lastLifeTs = Date.now();
-  saveLocalState();
+  syncToCloud();
   updateHeaderUI();
 }
 
@@ -3436,7 +3498,7 @@ function claimDailyReward() {
     streak: nextDayIndex + 1
   };
 
-  saveLocalState();
+  syncToCloud();
   updateHeaderUI();
   updateBoosterUI();
   renderDailyModal();
@@ -3451,7 +3513,7 @@ function claimOrInspectStarChest() {
     playerState.coins = (playerState.coins || 0) + 150;
     playerState.boosters.hammer = (playerState.boosters.hammer || 0) + 1;
     playerState.boosters.bomb = (playerState.boosters.bomb || 0) + 1;
-    saveLocalState();
+    syncToCloud();
     updateHeaderUI();
     updateBoosterUI();
     playWinSound();
@@ -3536,7 +3598,7 @@ function buyShopItem(key) {
   }
   playerState.coins -= def.price;
   playerState.boosters[key] = (playerState.boosters[key] || 0) + 1;
-  saveLocalState();
+  syncToCloud();
   updateHeaderUI();
   updateBoosterUI();
   renderShopModal();
@@ -3588,7 +3650,7 @@ function buyFullLives() {
   playerState.coins -= REFILL_LIVES_COST;
   playerState.lives = MAX_LIVES;
   playerState.lastLifeTs = Date.now();
-  saveLocalState();
+  syncToCloud();
   updateHeaderUI();
   updateLivesModalUI();
   renderShopModal();
@@ -3674,7 +3736,7 @@ function onBoosterClick(key) {
     activeBooster = null;
     boosterSwapFirst = null;
     playerState.boosters.shuffle = Math.max(0, qty - 1);
-    saveLocalState();
+    syncToCloud();
     updateBoosterUI();
     playSpecialSpawnSound();
     showCombo("ACAK PAPAN! 🔀");
@@ -3705,7 +3767,7 @@ async function handleBoosterTileClick(r, c) {
     }
     playerState.boosters.hammer = Math.max(0, (playerState.boosters.hammer || 0) - 1);
     cancelActiveBooster();
-    saveLocalState();
+    syncToCloud();
     updateBoosterUI();
 
     isAnimating = true;
@@ -3772,7 +3834,7 @@ async function handleBoosterTileClick(r, c) {
     const targetType = board[r][c].type;
     playerState.boosters.bomb = Math.max(0, (playerState.boosters.bomb || 0) - 1);
     cancelActiveBooster();
-    saveLocalState();
+    syncToCloud();
     updateBoosterUI();
 
     isAnimating = true;
@@ -3831,7 +3893,7 @@ async function handleBoosterTileClick(r, c) {
     const c1 = boosterSwapFirst.c;
     playerState.boosters.glove = Math.max(0, (playerState.boosters.glove || 0) - 1);
     cancelActiveBooster();
-    saveLocalState();
+    syncToCloud();
     updateBoosterUI();
 
     isAnimating = true;
@@ -4059,7 +4121,14 @@ async function handleAuthSubmit(e) {
         hint_enabled: playerState.hintEnabled,
         local_level: playerState.unlockedLevel,
         local_high_score: playerState.highScore,
-        local_level_scores: playerState.levelScores
+        local_level_scores: playerState.levelScores,
+        coins: playerState.coins,
+        lives: playerState.lives,
+        last_life_ts: playerState.lastLifeTs,
+        boosters: playerState.boosters,
+        daily_reward: playerState.dailyReward,
+        claimed_star_chests: playerState.claimedStarChests,
+        level_stars: playerState.levelStars
       })
     });
     const data = await res.json();
@@ -4067,14 +4136,12 @@ async function handleAuthSubmit(e) {
     if (data.status === "success") {
       playerState.username = data.user.username;
       playerState.passwordHash = passwordHash;
-      playerState.unlockedLevel = data.user.level;
-      playerState.highScore = data.user.high_score;
-      playerState.levelScores = data.user.level_scores || {};
-      playerState.hintEnabled = data.user.hint_enabled;
+      applyCloudUserSnapshot(data.user);
 
       document.getElementById("authPass").value = "";
       saveLocalState();
       updateHeaderUI();
+      updateBoosterUI();
       updateHintButtonUI();
       closeAuthModal();
       const gameScreen = document.getElementById("gameScreen");
