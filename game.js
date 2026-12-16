@@ -250,7 +250,7 @@ function buildCandySvg(type, special) {
       <svg viewBox="0 0 64 64" aria-label="Color Bomb">
         <circle cx="32" cy="32" r="24" fill="url(#g-bomb)" stroke="#ffffff" stroke-width="2.4"/>
         <ellipse cx="25" cy="18" rx="10" ry="5" transform="rotate(-22 25 18)" fill="url(#g-shine)"/>
-        <g class="special-bomb-spin">
+        <g>
           <circle cx="32" cy="14" r="4" fill="#fb7185"/>
           <circle cx="47" cy="23" r="4" fill="#facc15"/>
           <circle cx="47" cy="41" r="4" fill="#4ade80"/>
@@ -579,65 +579,389 @@ function updateSoundButtonUI() {
 }
 
 // ==========================================
-// EFEK VISUAL: PARTIKEL, SHOCKWAVE, ROKET & CONFETTI
+// EFEK VISUAL CANVAS TUNGGAL + LAYOUT CACHE (60FPS TANPA REFLOW)
 // ==========================================
-function getCellCenter(r, c) {
+let cachedBoardRect = null;
+let cachedMissionTargetPoint = null;
+let lastMissionRenderKey = "";
+let activeCollectFlyCount = 0;
+
+let fxCanvasEl = null;
+let fxCtx = null;
+let fxCssW = 0;
+let fxCssH = 0;
+let fxDpr = 1;
+let fxRafId = null;
+
+const fxParticles = [];
+const fxRings = [];
+const fxBeams = [];
+const fxZaps = [];
+const fxRockets = [];
+const fxFloats = [];
+const fxConfetti = [];
+
+function invalidateLayoutCache() {
+  cachedBoardRect = null;
+  cachedMissionTargetPoint = null;
+}
+
+function getBoardRectCached() {
+  if (cachedBoardRect && cachedBoardRect.width > 0) {
+    return cachedBoardRect;
+  }
   const boardEl = document.getElementById("board");
   if (!boardEl) return null;
   const rect = boardEl.getBoundingClientRect();
-  if (rect.width <= 0) return null;
-  const cellW = rect.width / BOARD_SIZE;
-  const cellH = rect.height / BOARD_SIZE;
-  return {
-    x: rect.left + (c + 0.5) * cellW,
-    y: rect.top + (r + 0.5) * cellH,
-    cellW,
-    cellH
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  cachedBoardRect = {
+    left: rect.left,
+    top: rect.top,
+    width: rect.width,
+    height: rect.height,
+    cellW: rect.width / BOARD_SIZE,
+    cellH: rect.height / BOARD_SIZE
   };
+  return cachedBoardRect;
+}
+
+function getMissionTargetPointCached() {
+  if (cachedMissionTargetPoint) return cachedMissionTargetPoint;
+  const targetBox = document.getElementById("missionTargetsList");
+  if (!targetBox) return null;
+  const targetRect = targetBox.getBoundingClientRect();
+  if (targetRect.width <= 0) return null;
+  cachedMissionTargetPoint = {
+    x: targetRect.left + Math.min(24, targetRect.width * 0.25),
+    y: targetRect.top + targetRect.height * 0.5
+  };
+  return cachedMissionTargetPoint;
+}
+
+function ensureFxCanvas() {
+  if (!fxCanvasEl) {
+    fxCanvasEl = document.getElementById("fxCanvas");
+    if (fxCanvasEl) fxCtx = fxCanvasEl.getContext("2d");
+  }
+  if (fxCanvasEl && (fxCssW <= 0 || fxCssH <= 0)) {
+    resizeFxCanvas();
+  }
+  return fxCtx;
+}
+
+function resizeFxCanvas() {
+  if (!fxCanvasEl) fxCanvasEl = document.getElementById("fxCanvas");
+  if (!fxCanvasEl) return;
+  if (!fxCtx) fxCtx = fxCanvasEl.getContext("2d");
+  if (!fxCtx) return;
+
+  const w = Math.max(1, window.innerWidth || 360);
+  const h = Math.max(1, window.innerHeight || 640);
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+
+  if (w !== fxCssW || h !== fxCssH || dpr !== fxDpr) {
+    fxCssW = w;
+    fxCssH = h;
+    fxDpr = dpr;
+    fxCanvasEl.width = Math.round(w * dpr);
+    fxCanvasEl.height = Math.round(h * dpr);
+    fxCanvasEl.style.width = `${w}px`;
+    fxCanvasEl.style.height = `${h}px`;
+  }
+}
+
+function startFxLoop() {
+  if (fxRafId !== null) return;
+  if (!ensureFxCanvas()) return;
+  fxRafId = requestAnimationFrame(tickFxCanvas);
+}
+
+function tickFxCanvas(now) {
+  fxRafId = null;
+  const ctx = ensureFxCanvas();
+  if (!ctx) return;
+
+  ctx.setTransform(fxDpr, 0, 0, fxDpr, 0, 0);
+  ctx.clearRect(0, 0, fxCssW, fxCssH);
+
+  // 1. Beam (Laser Baris/Kolom)
+  for (let i = fxBeams.length - 1; i >= 0; i--) {
+    const b = fxBeams[i];
+    const t = (now - b.t0) / b.dur;
+    if (t >= 1) {
+      fxBeams.splice(i, 1);
+      continue;
+    }
+    const alpha = t < 0.35 ? 1 : 1 - (t - 0.35) / 0.65;
+    const thickScale = t < 0.4 ? 0.8 + t * 0.85 : Math.max(0.25, 1.14 - (t - 0.4) * 1.4);
+    const lenScale = t < 0.4 ? 0.2 + t * 2.0 : 1.04;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, alpha);
+    if (b.isHorizontal) {
+      const w = b.w * lenScale;
+      const h = b.h * thickScale;
+      const x = b.cx - w * 0.5;
+      const y = b.cy - h * 0.5;
+      ctx.fillStyle = "rgba(56, 189, 248, 0.38)";
+      ctx.fillRect(x, y - 3, w, h + 6);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x, y + h * 0.22, w, h * 0.56);
+    } else {
+      const w = b.w * thickScale;
+      const h = b.h * lenScale;
+      const x = b.cx - w * 0.5;
+      const y = b.cy - h * 0.5;
+      ctx.fillStyle = "rgba(251, 113, 133, 0.38)";
+      ctx.fillRect(x - 3, y, w + 6, h);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(x + w * 0.22, y, w * 0.56, h);
+    }
+    ctx.restore();
+  }
+
+  // 2. Color Zap Beams
+  for (let i = fxZaps.length - 1; i >= 0; i--) {
+    const z = fxZaps[i];
+    const t = (now - z.t0) / z.dur;
+    if (t >= 1) {
+      fxZaps.splice(i, 1);
+      continue;
+    }
+    const prog = Math.min(1, t / 0.45);
+    const alpha = t < 0.45 ? 1 : 1 - (t - 0.45) / 0.55;
+    const ex = z.x1 + (z.x2 - z.x1) * prog;
+    const ey = z.y1 + (z.y2 - z.y1) * prog;
+
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, alpha);
+    ctx.lineCap = "round";
+    ctx.strokeStyle = z.color;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(z.x1, z.y1);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(z.x1, z.y1);
+    ctx.lineTo(ex, ey);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 3. Shockwave Rings
+  for (let i = fxRings.length - 1; i >= 0; i--) {
+    const ring = fxRings[i];
+    const t = (now - ring.t0) / ring.dur;
+    if (t >= 1) {
+      fxRings.splice(i, 1);
+      continue;
+    }
+    const ease = 1 - Math.pow(1 - t, 3);
+    const radius = ring.r0 + (ring.r1 - ring.r0) * ease;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 0.92 * (1 - t));
+    ctx.strokeStyle = ring.color;
+    ctx.lineWidth = Math.max(1.2, 3.2 * (1 - t * 0.6));
+    ctx.beginPath();
+    ctx.arc(ring.x, ring.y, radius, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4. Particles
+  for (let i = fxParticles.length - 1; i >= 0; i--) {
+    const p = fxParticles[i];
+    const t = (now - p.t0) / p.dur;
+    if (t >= 1) {
+      fxParticles.splice(i, 1);
+      continue;
+    }
+    const ease = 1 - Math.pow(1 - t, 3);
+    const x = p.x + p.vx * ease;
+    const y = p.y + p.vy * ease;
+    const rad = Math.max(0.5, p.size * (1 - t * 0.85));
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, 1 - t);
+    ctx.fillStyle = p.color;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 5. Flying Rockets
+  for (let i = fxRockets.length - 1; i >= 0; i--) {
+    const rk = fxRockets[i];
+    const t = (now - rk.t0) / rk.dur;
+    if (t >= 1) {
+      fxRockets.splice(i, 1);
+      spawnShockwaveXY(rk.x2, rk.y2, "#34d399", rk.cellW * 1.45);
+      continue;
+    }
+    const ease = 1 - Math.pow(1 - t, 2.4);
+    const x = rk.x1 + (rk.x2 - rk.x1) * ease;
+    const y = rk.y1 + (rk.y2 - rk.y1) * ease;
+    const sc = t < 0.8 ? 1 + t * 0.28 : 1.22 - (t - 0.8) * 2.5;
+    const alpha = t < 0.82 ? 1 : Math.max(0, 1 - (t - 0.82) / 0.18);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.rotate(rk.angleRad);
+    ctx.scale(sc, sc);
+    // Trail flame
+    ctx.fillStyle = "#fde047";
+    ctx.beginPath();
+    ctx.moveTo(-14, -4);
+    ctx.lineTo(-24, 0);
+    ctx.lineTo(-14, 4);
+    ctx.closePath();
+    ctx.fill();
+    // Rocket body
+    ctx.fillStyle = "#34d399";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(14, 0);
+    ctx.lineTo(-8, -8);
+    ctx.lineTo(-5, 0);
+    ctx.lineTo(-8, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 6. Floating Score / Status Labels
+  for (let i = fxFloats.length - 1; i >= 0; i--) {
+    const fl = fxFloats[i];
+    const t = (now - fl.t0) / fl.dur;
+    if (t >= 1) {
+      fxFloats.splice(i, 1);
+      continue;
+    }
+    const ease = 1 - Math.pow(1 - t, 3);
+    const y = fl.y - 44 * ease;
+    const sc = t < 0.3 ? 0.8 + (t / 0.3) * 0.35 : 1.15 - (t - 0.3) * 0.2;
+    const alpha = t < 0.65 ? 1 : Math.max(0, 1 - (t - 0.65) / 0.35);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(fl.x, y);
+    ctx.scale(sc, sc);
+    ctx.font = '800 14px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = "rgba(9, 9, 11, 0.9)";
+    ctx.strokeText(fl.text, 0, 0);
+    ctx.fillStyle = "#fde047";
+    ctx.fillText(fl.text, 0, 0);
+    ctx.restore();
+  }
+
+  // 7. Confetti
+  for (let i = fxConfetti.length - 1; i >= 0; i--) {
+    const cf = fxConfetti[i];
+    const t = (now - cf.t0) / cf.dur;
+    if (t >= 1) {
+      fxConfetti.splice(i, 1);
+      continue;
+    }
+    const x = cf.x + cf.vx * t;
+    const y = cf.y + cf.vy * t + 180 * t * t;
+    const rot = cf.rot0 + cf.vr * t;
+    const alpha = t < 0.72 ? 1 : Math.max(0, 1 - (t - 0.72) / 0.28);
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.fillStyle = cf.color;
+    ctx.fillRect(-4.5, -6.5, 9, 13);
+    ctx.restore();
+  }
+
+  if (
+    fxParticles.length > 0 ||
+    fxRings.length > 0 ||
+    fxBeams.length > 0 ||
+    fxZaps.length > 0 ||
+    fxRockets.length > 0 ||
+    fxFloats.length > 0 ||
+    fxConfetti.length > 0
+  ) {
+    fxRafId = requestAnimationFrame(tickFxCanvas);
+  }
+}
+
+function getCellCenter(r, c) {
+  const rect = getBoardRectCached();
+  if (!rect) return null;
+  return {
+    x: rect.left + (c + 0.5) * rect.cellW,
+    y: rect.top + (r + 0.5) * rect.cellH,
+    cellW: rect.cellW,
+    cellH: rect.cellH
+  };
+}
+
+function spawnShockwaveXY(x, y, colorHex = "#facc15", baseSize = 56) {
+  if (prefersReducedMotion()) return;
+  if (fxRings.length >= 24) fxRings.shift();
+  fxRings.push({
+    x,
+    y,
+    r0: baseSize * 0.14,
+    r1: baseSize * 1.15,
+    color: colorHex,
+    t0: performance.now(),
+    dur: 340
+  });
+  startFxLoop();
 }
 
 function spawnParticles(r, c, colorHex, labelText = null, count = 6) {
   const pos = getCellCenter(r, c);
   if (!pos) return;
+  const now = performance.now();
 
-  const frag = document.createDocumentFragment();
-  const created = [];
-  const actualCount = prefersReducedMotion() ? 0 : Math.min(count, 8);
-
-  for (let i = 0; i < actualCount; i++) {
-    const p = document.createElement("div");
-    p.className = "particle";
-    const size = 5 + Math.random() * 5.5;
-    const angle = (Math.PI * 2 * i) / actualCount + Math.random() * 0.45;
-    const dist = 22 + Math.random() * 34;
-    p.style.width = `${size}px`;
-    p.style.height = `${size}px`;
-    p.style.background = colorHex;
-    p.style.left = `${pos.x}px`;
-    p.style.top = `${pos.y}px`;
-    p.style.setProperty("--tx", `${Math.cos(angle) * dist}px`);
-    p.style.setProperty("--ty", `${Math.sin(angle) * dist}px`);
-    frag.appendChild(p);
-    created.push(p);
+  if (!prefersReducedMotion()) {
+    const actualCount = Math.min(count, 6);
+    for (let i = 0; i < actualCount; i++) {
+      if (fxParticles.length >= 140) fxParticles.shift();
+      const angle = (Math.PI * 2 * i) / actualCount + Math.random() * 0.45;
+      const dist = 20 + Math.random() * 32;
+      fxParticles.push({
+        x: pos.x,
+        y: pos.y,
+        vx: Math.cos(angle) * dist,
+        vy: Math.sin(angle) * dist,
+        size: 2.8 + Math.random() * 2.8,
+        color: colorHex,
+        t0: now,
+        dur: 420
+      });
+    }
   }
 
   if (labelText) {
-    const lbl = document.createElement("div");
-    lbl.className = "floating-score";
-    lbl.textContent = labelText;
-    lbl.style.left = `${pos.x}px`;
-    lbl.style.top = `${pos.y - 8}px`;
-    frag.appendChild(lbl);
-    setTimeout(() => lbl.remove(), 740);
+    if (fxFloats.length >= 16) fxFloats.shift();
+    fxFloats.push({
+      x: pos.x,
+      y: pos.y - 6,
+      text: labelText,
+      t0: now,
+      dur: 680
+    });
   }
 
-  if (frag.childNodes.length > 0) {
-    document.body.appendChild(frag);
-    if (created.length > 0) {
-      setTimeout(() => {
-        for (let i = 0; i < created.length; i++) created[i].remove();
-      }, 480);
-    }
+  if (fxParticles.length > 0 || fxFloats.length > 0) {
+    startFxLoop();
   }
 }
 
@@ -645,64 +969,56 @@ function spawnShockwave(r, c, colorHex = "#facc15", sizeMult = 1.4) {
   if (prefersReducedMotion()) return;
   const pos = getCellCenter(r, c);
   if (!pos) return;
-  const ring = document.createElement("div");
-  ring.className = "shockwave-ring";
-  const baseSize = pos.cellW * sizeMult;
-  ring.style.width = `${baseSize}px`;
-  ring.style.height = `${baseSize}px`;
-  ring.style.left = `${pos.x}px`;
-  ring.style.top = `${pos.y}px`;
-  ring.style.borderColor = colorHex;
-  document.body.appendChild(ring);
-  setTimeout(() => ring.remove(), 400);
+  spawnShockwaveXY(pos.x, pos.y, colorHex, pos.cellW * sizeMult);
 }
 
 function spawnBeam(isHorizontal, index) {
-  const boardEl = document.getElementById("board");
-  if (!boardEl) return;
-  const rect = boardEl.getBoundingClientRect();
-  if (rect.width <= 0) return;
+  if (prefersReducedMotion()) return;
+  const rect = getBoardRectCached();
+  if (!rect) return;
+  if (fxBeams.length >= 18) fxBeams.shift();
 
-  const beam = document.createElement("div");
-  beam.className = isHorizontal ? "beam-effect" : "beam-effect beam-effect-v";
   if (isHorizontal) {
-    const cellH = rect.height / BOARD_SIZE;
-    beam.style.left = `${rect.left}px`;
-    beam.style.top = `${rect.top + index * cellH + cellH * 0.2}px`;
-    beam.style.width = `${rect.width}px`;
-    beam.style.height = `${cellH * 0.6}px`;
+    fxBeams.push({
+      isHorizontal: true,
+      cx: rect.left + rect.width * 0.5,
+      cy: rect.top + (index + 0.5) * rect.cellH,
+      w: rect.width,
+      h: rect.cellH * 0.55,
+      t0: performance.now(),
+      dur: 280
+    });
   } else {
-    const cellW = rect.width / BOARD_SIZE;
-    beam.style.top = `${rect.top}px`;
-    beam.style.left = `${rect.left + index * cellW + cellW * 0.2}px`;
-    beam.style.height = `${rect.height}px`;
-    beam.style.width = `${cellW * 0.6}px`;
+    fxBeams.push({
+      isHorizontal: false,
+      cx: rect.left + (index + 0.5) * rect.cellW,
+      cy: rect.top + rect.height * 0.5,
+      w: rect.cellW * 0.55,
+      h: rect.height,
+      t0: performance.now(),
+      dur: 280
+    });
   }
-  document.body.appendChild(beam);
-  setTimeout(() => beam.remove(), 320);
+  startFxLoop();
 }
 
 function spawnColorZapBeam(fromR, fromC, toR, toC, colorHex = "#ec4899") {
+  if (prefersReducedMotion()) return;
   const start = getCellCenter(fromR, fromC);
   const end = getCellCenter(toR, toC);
   if (!start || !end) return;
-
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const length = Math.hypot(dx, dy);
-  if (length < 4) return;
-  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI;
-
-  const beam = document.createElement("div");
-  beam.className = "color-zap-beam";
-  beam.style.left = `${start.x}px`;
-  beam.style.top = `${start.y - 2}px`;
-  beam.style.width = `${length}px`;
-  beam.style.color = colorHex;
-  beam.style.background = `linear-gradient(90deg, #ffffff, ${colorHex}, #ffffff)`;
-  beam.style.setProperty("--ang", `${angleDeg}deg`);
-  document.body.appendChild(beam);
-  setTimeout(() => beam.remove(), 320);
+  if (Math.hypot(end.x - start.x, end.y - start.y) < 4) return;
+  if (fxZaps.length >= 32) fxZaps.shift();
+  fxZaps.push({
+    x1: start.x,
+    y1: start.y,
+    x2: end.x,
+    y2: end.y,
+    color: colorHex,
+    t0: performance.now(),
+    dur: 290
+  });
+  startFxLoop();
 }
 
 function flyRocketToTarget(fromR, fromC, toR, toC) {
@@ -710,86 +1026,70 @@ function flyRocketToTarget(fromR, fromC, toR, toC) {
   const end = getCellCenter(toR, toC);
   if (!start || !end) return;
 
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const angleDeg = (Math.atan2(dy, dx) * 180) / Math.PI + 45;
-
-  const rocket = document.createElement("div");
-  rocket.className = "flying-rocket";
-  rocket.textContent = "🚀";
-  rocket.style.left = `${start.x - 13}px`;
-  rocket.style.top = `${start.y - 13}px`;
-  rocket.style.transform = `translate3d(0, 0, 0) rotate(${angleDeg}deg) scale(1.05)`;
-  document.body.appendChild(rocket);
-
-  if (rocket.animate && !prefersReducedMotion()) {
-    const anim = rocket.animate(
-      [
-        { transform: `translate3d(0, 0, 0) rotate(${angleDeg}deg) scale3d(1, 1, 1)`, opacity: 1 },
-        { transform: `translate3d(${dx}px, ${dy}px, 0) rotate(${angleDeg}deg) scale3d(1.25, 1.25, 1)`, opacity: 1, offset: 0.85 },
-        { transform: `translate3d(${dx}px, ${dy}px, 0) rotate(${angleDeg}deg) scale3d(0.7, 0.7, 1)`, opacity: 0 }
-      ],
-      { duration: 310, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
-    );
-    anim.onfinish = () => {
-      spawnShockwave(toR, toC, "#34d399", 1.45);
-      rocket.remove();
-    };
-  } else {
-    rocket.remove();
+  if (prefersReducedMotion()) {
     spawnShockwave(toR, toC, "#34d399", 1.45);
+    return;
   }
+
+  if (fxRockets.length >= 12) fxRockets.shift();
+  fxRockets.push({
+    x1: start.x,
+    y1: start.y,
+    x2: end.x,
+    y2: end.y,
+    angleRad: Math.atan2(end.y - start.y, end.x - start.x),
+    cellW: start.cellW,
+    t0: performance.now(),
+    dur: 290
+  });
+  startFxLoop();
 }
 
 function flyCollectToHud(r, c, svgMarkup) {
+  if (prefersReducedMotion() || activeCollectFlyCount >= 5) return;
   const start = getCellCenter(r, c);
+  const targetPoint = getMissionTargetPointCached();
   const targetBox = document.getElementById("missionTargetsList");
-  if (!start || !targetBox) return;
-  const targetRect = targetBox.getBoundingClientRect();
-  if (targetRect.width <= 0) return;
+  if (!start || !targetPoint || !targetBox) return;
 
-  const endX = targetRect.left + Math.min(24, targetRect.width * 0.25);
-  const endY = targetRect.top + targetRect.height * 0.5;
-  const dx = endX - start.x;
-  const dy = endY - start.y;
-
+  const dx = targetPoint.x - start.x;
+  const dy = targetPoint.y - start.y;
   const item = document.createElement("div");
   item.className = "flying-collect";
   item.innerHTML = svgMarkup;
   item.style.left = `${start.x - 14}px`;
   item.style.top = `${start.y - 14}px`;
+
+  if (!item.animate) return;
+  activeCollectFlyCount++;
   document.body.appendChild(item);
 
-  const pulseHud = () => {
-    if (targetBox.animate && !prefersReducedMotion()) {
-      targetBox.animate(
+  const anim = item.animate(
+    [
+      { transform: "translate3d(0, 0, 0) scale3d(1, 1, 1)", opacity: 1 },
+      { transform: `translate3d(${dx * 0.5}px, ${dy * 0.5 - 14}px, 0) scale3d(1.08, 1.08, 1)`, opacity: 1, offset: 0.45 },
+      { transform: `translate3d(${dx}px, ${dy}px, 0) scale3d(0.65, 0.65, 1)`, opacity: 0.15 }
+    ],
+    { duration: 360, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
+  );
+  anim.onfinish = () => {
+    activeCollectFlyCount = Math.max(0, activeCollectFlyCount - 1);
+    item.remove();
+    if (targetBox.animate && !targetBox._hudPopRunning) {
+      targetBox._hudPopRunning = true;
+      const pop = targetBox.animate(
         [
           { transform: "scale3d(1, 1, 1)" },
-          { transform: "scale3d(1.16, 1.16, 1)", offset: 0.45 },
+          { transform: "scale3d(1.14, 1.14, 1)", offset: 0.45 },
           { transform: "scale3d(1, 1, 1)" }
         ],
-        { duration: 220, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" }
+        { duration: 200, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)" }
       );
+      pop.onfinish = () => {
+        targetBox._hudPopRunning = false;
+      };
     }
   };
-
-  if (item.animate && !prefersReducedMotion()) {
-    const anim = item.animate(
-      [
-        { transform: "translate3d(0, 0, 0) scale3d(1, 1, 1)", opacity: 1 },
-        { transform: `translate3d(${dx * 0.5}px, ${dy * 0.5 - 16}px, 0) scale3d(1.1, 1.1, 1)`, opacity: 1, offset: 0.45 },
-        { transform: `translate3d(${dx}px, ${dy}px, 0) scale3d(0.65, 0.65, 1)`, opacity: 0.15 }
-      ],
-      { duration: 390, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
-    );
-    anim.onfinish = () => {
-      item.remove();
-      pulseHud();
-    };
-  } else {
-    item.remove();
-    pulseHud();
-  }
 }
 
 function spawnConfetti() {
@@ -797,29 +1097,25 @@ function spawnConfetti() {
   const colors = ["#f43f5e", "#facc15", "#34d399", "#38bdf8", "#a855f7", "#fb923c"];
   const cx = window.innerWidth / 2;
   const cy = window.innerHeight * 0.35;
-  const frag = document.createDocumentFragment();
-  const created = [];
+  const now = performance.now();
 
-  for (let i = 0; i < 36; i++) {
-    const el = document.createElement("div");
-    el.className = "confetti-piece";
+  for (let i = 0; i < 32; i++) {
+    if (fxConfetti.length >= 40) fxConfetti.shift();
     const angle = Math.random() * Math.PI * 2;
-    const dist = 120 + Math.random() * 240;
-    const fallY = Math.sin(angle) * dist + 240 + Math.random() * 180;
-    el.style.background = colors[i % colors.length];
-    el.style.left = `${cx + (Math.random() - 0.5) * 80}px`;
-    el.style.top = `${cy + (Math.random() - 0.5) * 40}px`;
-    el.style.setProperty("--cx", `${Math.cos(angle) * dist}px`);
-    el.style.setProperty("--cy", `${fallY}px`);
-    el.style.setProperty("--cr", `${Math.floor(Math.random() * 720 - 360)}deg`);
-    el.style.setProperty("--dur", `${1.2 + Math.random() * 0.75}s`);
-    frag.appendChild(el);
-    created.push(el);
+    const speed = 110 + Math.random() * 210;
+    fxConfetti.push({
+      x: cx + (Math.random() - 0.5) * 70,
+      y: cy + (Math.random() - 0.5) * 36,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed + 60,
+      rot0: Math.random() * Math.PI * 2,
+      vr: (Math.random() - 0.5) * 10,
+      color: colors[i % colors.length],
+      t0: now,
+      dur: 1200 + Math.random() * 650
+    });
   }
-  document.body.appendChild(frag);
-  setTimeout(() => {
-    for (let i = 0; i < created.length; i++) created[i].remove();
-  }, 2050);
+  startFxLoop();
 }
 
 // ==========================================
@@ -1186,6 +1482,8 @@ function resumeOrStartLevel() {
         document.getElementById("missionLvlNum").textContent = currentLevel;
 
         resetSpriteStage();
+        lastMissionRenderKey = "";
+        invalidateLayoutCache();
         updateMissionUI(true);
         updateBoosterUI();
         resizeBoardToFit();
@@ -1531,6 +1829,8 @@ async function startLevel(lvl) {
   totalObstaclesStart = iceRemaining + jellyRemaining + boxRemaining + stoneRemaining;
 
   resetSpriteStage();
+  lastMissionRenderKey = "";
+  invalidateLayoutCache();
   updateMissionUI(true);
   updateBoosterUI();
   resizeBoardToFit();
@@ -1578,11 +1878,8 @@ function renderBoardSockets() {
 // KEYED SPRITE ENGINE (ZERO-FLICKER TRANSFORM PHYSICS!)
 // ==========================================
 function getCellSizePx() {
-  const boardEl = document.getElementById("board");
-  if (boardEl) {
-    const rect = boardEl.getBoundingClientRect();
-    if (rect.width > 0) return rect.width / BOARD_SIZE;
-  }
+  const rect = getBoardRectCached();
+  if (rect && rect.cellW > 0) return rect.cellW;
   return cachedBoardSize / BOARD_SIZE;
 }
 
@@ -2028,11 +2325,12 @@ function handlePointerDown(e, r, c, tileEl) {
     const nC = c + (isHoriz ? dir : 0);
     const canSlidePartner = dir !== 0 && isSwappableCell(nR, nC);
     const clamped = Math.max(-cellSize * 0.48, Math.min(cellSize * 0.48, axisDelta * 0.85));
+    const clampedPct = (clamped / cellSize) * 100;
 
     if (isHoriz) {
-      currentTileTransform = `translate3d(calc(${basePctX}% + ${clamped}px), ${basePctY}%, 0) scale3d(1.09, 1.09, 1)`;
+      currentTileTransform = `translate3d(${basePctX + clampedPct}%, ${basePctY}%, 0) scale3d(1.09, 1.09, 1)`;
     } else {
-      currentTileTransform = `translate3d(${basePctX}%, calc(${basePctY}% + ${clamped}px), 0) scale3d(1.09, 1.09, 1)`;
+      currentTileTransform = `translate3d(${basePctX}%, ${basePctY + clampedPct}%, 0) scale3d(1.09, 1.09, 1)`;
     }
     tileEl.style.transform = currentTileTransform;
 
@@ -2051,10 +2349,10 @@ function handlePointerDown(e, r, c, tileEl) {
         partnerEl.style.zIndex = "24";
         const pBaseX = nC * 100;
         const pBaseY = nR * 100;
-        const counterShift = -clamped * 0.55;
+        const counterShiftPct = (-clamped * 0.55 / cellSize) * 100;
         currentPartnerTransform = isHoriz
-          ? `translate3d(calc(${pBaseX}% + ${counterShift}px), ${pBaseY}%, 0) scale3d(0.96, 0.96, 1)`
-          : `translate3d(${pBaseX}%, calc(${pBaseY}% + ${counterShift}px), 0) scale3d(0.96, 0.96, 1)`;
+          ? `translate3d(${pBaseX + counterShiftPct}%, ${pBaseY}%, 0) scale3d(0.96, 0.96, 1)`
+          : `translate3d(${pBaseX}%, ${pBaseY + counterShiftPct}%, 0) scale3d(0.96, 0.96, 1)`;
         partnerEl.style.transform = currentPartnerTransform;
       }
     } else if (previewPartner) {
@@ -3616,30 +3914,46 @@ function updateMissionUI(instantScore = false) {
     totalDoneUnits += Math.min(levelConfig.targetScore, score);
   }
 
-  listEl.innerHTML = items
-    .map((item) => {
-      if (item.isScore) {
+  const scoreDone = levelConfig.type === "score" && score >= levelConfig.targetScore;
+  const missionKey = [
+    currentLevel,
+    levelConfig.type,
+    startIce > 0 ? iceRemaining : -1,
+    startJelly > 0 ? jellyRemaining : -1,
+    startBox > 0 ? boxRemaining : -1,
+    startStone > 0 ? stoneRemaining : -1,
+    levelConfig.type === "collect" ? Math.max(0, levelConfig.targetCandyCount - collectedCount) : -1,
+    levelConfig.type === "score" ? `${levelConfig.targetScore}:${scoreDone ? 1 : 0}` : -1
+  ].join("|");
+
+  if (missionKey !== lastMissionRenderKey) {
+    lastMissionRenderKey = missionKey;
+    cachedMissionTargetPoint = null;
+    listEl.innerHTML = items
+      .map((item) => {
+        if (item.isScore) {
+          return `
+            <div class="relative flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/10 border ${item.done ? "border-emerald-400/50 bg-emerald-500/15" : "border-white/15"}">
+              <span class="text-xl leading-none">${item.icon}</span>
+              <span class="text-xs font-extrabold tabular-nums ${item.done ? "text-emerald-300" : "text-white"}">
+                ${item.done ? "✓ Selesai" : item.rem}
+              </span>
+            </div>
+          `;
+        }
         return `
-          <div class="relative flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white/10 border ${item.done ? "border-emerald-400/50 bg-emerald-500/15" : "border-white/15"}">
-            <span class="text-xl leading-none">${item.icon}</span>
-            <span class="text-xs font-extrabold tabular-nums ${item.done ? "text-emerald-300" : "text-white"}">
-              ${item.done ? "✓ Selesai" : item.rem}
-            </span>
+          <div class="relative w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/10 border ${item.done ? "border-emerald-400/60 bg-emerald-500/15" : "border-white/15"} flex items-center justify-center shadow-inner p-1.5">
+            <div class="w-full h-full flex items-center justify-center">${item.svg}</div>
+            ${
+              item.done
+                ? `<span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black flex items-center justify-center shadow">✓</span>`
+                : `<span class="absolute -bottom-1 -right-1.5 min-w-[18px] px-1 rounded-md bg-slate-950/90 border border-white/25 text-[11px] font-black text-white text-center leading-tight shadow tabular-nums">${item.rem}</span>`
+            }
           </div>
         `;
-      }
-      return `
-        <div class="relative w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-white/10 border ${item.done ? "border-emerald-400/60 bg-emerald-500/15" : "border-white/15"} flex items-center justify-center shadow-inner p-1.5">
-          <div class="w-full h-full flex items-center justify-center">${item.svg}</div>
-          ${
-            item.done
-              ? `<span class="absolute -bottom-1 -right-1 w-4 h-4 rounded-full bg-emerald-500 text-slate-950 text-[10px] font-black flex items-center justify-center shadow">✓</span>`
-              : `<span class="absolute -bottom-1 -right-1.5 min-w-[18px] px-1 rounded-md bg-slate-950/90 border border-white/25 text-[11px] font-black text-white text-center leading-tight shadow tabular-nums">${item.rem}</span>`
-          }
-        </div>
-      `;
-    })
-    .join("");
+      })
+      .join("");
+  }
 
   const ratio = totalGoalUnits > 0 ? Math.min(1, Math.max(0, totalDoneUnits / totalGoalUnits)) : 0;
   if (barEl) {
@@ -5031,6 +5345,8 @@ function resizeBoardToFit() {
   document.documentElement.style.setProperty("--board-w", `${boardW}px`);
   document.documentElement.style.setProperty("--board-h", `${boardH}px`);
   document.documentElement.style.setProperty("--board-size", `${cachedBoardSize}px`);
+  invalidateLayoutCache();
+  resizeFxCanvas();
 }
 
 if (typeof ResizeObserver !== "undefined") {
@@ -5042,7 +5358,11 @@ if (typeof ResizeObserver !== "undefined") {
 }
 
 window.addEventListener("resize", resizeBoardToFit);
-window.addEventListener("load", resizeBoardToFit);
+window.addEventListener("load", () => {
+  resizeBoardToFit();
+  resizeFxCanvas();
+});
+window.addEventListener("scroll", invalidateLayoutCache, true);
 window.addEventListener("orientationchange", () => setTimeout(resizeBoardToFit, 120));
 
 function showGameScreen() {
@@ -5050,6 +5370,7 @@ function showGameScreen() {
   const gameScreen = document.getElementById("gameScreen");
   gameScreen.classList.remove("hidden");
   gameScreen.classList.add("flex");
+  invalidateLayoutCache();
   requestAnimationFrame(resizeBoardToFit);
 }
 

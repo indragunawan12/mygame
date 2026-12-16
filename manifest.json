@@ -3,9 +3,13 @@
   "name": "MyGame - Match 3 Puzzle",
   "short_name": "MyGame",
   "description": "Game puzzle match-3 seru dengan ratusan level bervariasi.",
+  "lang": "id",
+  "dir": "ltr",
+  "categories": ["games", "puzzle"],
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
+  "display_override": ["fullscreen", "standalone"],
   "orientation": "portrait",
   "background_color": "#09090b",
   "theme_color": "#1e1b4b",
@@ -15,7 +19,13 @@
       "src": "./icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }
