@@ -696,8 +696,9 @@
         <span id="playBtnText">MAIN SEKARANG</span>
       </button>
 
-      <button onclick="openLevelModal()" class="w-full py-2.5 sm:py-3 rounded-2xl glass hover:bg-white/10 text-xs font-bold text-slate-200 transition active:scale-95 whitespace-nowrap">
-        🗺️ Pilih Level
+      <button onclick="openLeaderboardModal()" class="w-full py-2.5 sm:py-3 rounded-2xl glass hover:bg-white/10 text-xs font-bold text-slate-200 transition active:scale-95 whitespace-nowrap flex items-center justify-center gap-1.5">
+        <span>🏆</span>
+        <span>Leaderboard</span>
       </button>
     </div>
   </section>
@@ -715,9 +716,9 @@
       </button>
 
       <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-        <button onclick="openLevelModal()" class="px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-amber-400/15 border border-amber-400/30 text-[11px] sm:text-xs font-extrabold text-amber-300 transition active:scale-95 whitespace-nowrap tabular-nums">
+        <div class="px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-amber-400/15 border border-amber-400/30 text-[11px] sm:text-xs font-extrabold text-amber-300 whitespace-nowrap tabular-nums">
           <span class="hidden sm:inline">Level </span><span class="sm:hidden">Lv </span><span id="headerLevel">1</span>
-        </button>
+        </div>
         <button onclick="openShopModal()" title="Koin" class="px-2 sm:px-2.5 py-1.5 sm:py-2 rounded-xl bg-white/10 hover:bg-white/15 text-[11px] sm:text-xs font-extrabold text-amber-300 transition active:scale-95 whitespace-nowrap tabular-nums flex items-center gap-1">
           <span>🪙</span>
           <span id="gameCoinsVal">250</span>
@@ -725,6 +726,9 @@
       </div>
 
       <div class="flex items-center gap-1 shrink-0">
+        <button onclick="openLeaderboardModal()" title="Leaderboard" aria-label="Leaderboard" class="p-1.5 sm:p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
+          🏆
+        </button>
         <button onclick="toggleSound()" id="gameSoundBtn" title="Suara" aria-label="Suara" class="p-1.5 sm:p-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold transition active:scale-95">
           🔊
         </button>
@@ -848,14 +852,49 @@
     </div>
   </div>
 
-  <!-- Modal Level Selector -->
-  <div id="levelModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4 z-50">
-    <div class="glass max-w-sm w-full rounded-3xl p-5 flex flex-col gap-3 border border-white/20 max-h-[80vh]">
-      <div class="flex justify-between items-center">
-        <h2 class="text-lg font-extrabold">Pilih Level</h2>
-        <button onclick="closeLevelModal()" class="text-slate-400 hover:text-white text-lg px-2 py-1">✕</button>
+  <!-- Modal Leaderboard Pemain -->
+  <div id="leaderboardModal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4 z-50">
+    <div class="glass max-w-md w-full rounded-3xl p-4 sm:p-5 flex flex-col gap-3 border border-white/20 max-h-[86vh] shadow-2xl">
+      <div class="flex justify-between items-center pb-2 border-b border-white/10 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-xl leading-none">🏆</span>
+          <div class="min-w-0">
+            <h2 class="text-base sm:text-lg font-extrabold text-white leading-tight truncate">Leaderboard Pemain</h2>
+            <p class="text-[11px] text-slate-400 leading-tight truncate">Peringkat global pemain MyGame</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <button onclick="refreshLeaderboard(true)" title="Muat ulang" aria-label="Muat ulang leaderboard" class="px-2 py-1 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-slate-200 transition active:scale-95">🔄</button>
+          <button onclick="closeLeaderboardModal()" aria-label="Tutup leaderboard" class="text-slate-400 hover:text-white text-lg px-2 py-1">✕</button>
+        </div>
       </div>
-      <div id="levelGrid" class="grid grid-cols-5 gap-2 overflow-y-auto pr-1 py-1"></div>
+
+      <!-- Kartu Status & Peringkat Pemain -->
+      <div id="leaderboardSelfCard" class="p-3 rounded-2xl bg-white/5 border border-white/10 flex flex-col gap-2 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <p id="lbSelfName" class="text-xs sm:text-sm font-extrabold text-white truncate">Kamu</p>
+            <p id="lbSelfStats" class="text-[11px] text-slate-300 tabular-nums">Lv 1 • 0 ⭐ • Rekor 0</p>
+          </div>
+          <span id="lbSelfRankBadge" class="px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/30 text-[11px] font-extrabold text-amber-300 tabular-nums shrink-0">Tamu</span>
+        </div>
+        <div id="lbAuthControls" class="flex items-center justify-between gap-2 pt-1.5 border-t border-white/10">
+          <p id="lbAuthHint" class="text-[11px] text-slate-400 leading-snug">Login atau daftar akun agar skor &amp; peringkatmu tersimpan.</p>
+          <button id="lbAccountBtn" onclick="openAuthFromLeaderboard()" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-extrabold transition active:scale-95 whitespace-nowrap shrink-0">Login / Daftar</button>
+        </div>
+      </div>
+
+      <!-- Filter Tab Urutan -->
+      <div class="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-slate-900/70 border border-white/10 shrink-0">
+        <button id="lbTabScore" onclick="setLeaderboardTab('highScore')" class="py-1.5 rounded-xl text-[11px] font-extrabold bg-amber-400 text-slate-950 transition">🏆 Skor</button>
+        <button id="lbTabLevel" onclick="setLeaderboardTab('unlockedLevel')" class="py-1.5 rounded-xl text-[11px] font-extrabold text-slate-300 hover:text-white transition">🚀 Level</button>
+        <button id="lbTabStars" onclick="setLeaderboardTab('totalStars')" class="py-1.5 rounded-xl text-[11px] font-extrabold text-slate-300 hover:text-white transition">⭐ Bintang</button>
+      </div>
+
+      <p id="lbCacheNote" class="text-[10px] text-slate-400 text-center -mt-1 hidden"></p>
+
+      <!-- Daftar Peringkat -->
+      <div id="leaderboardList" class="flex-1 min-h-[160px] overflow-y-auto space-y-1.5 pr-1 py-0.5"></div>
     </div>
   </div>
 
@@ -989,8 +1028,8 @@
     </div>
   </div>
 
-  <script src="levels.js?v=11"></script>
-  <script src="game.js?v=11"></script>
+  <script src="levels.js?v=13"></script>
+  <script src="game.js?v=13"></script>
   <script>
     if (!window.__MYGAME_V4_READY__) {
       Promise.all([

@@ -1,0 +1,73 @@
+{
+  "entities": {
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public player leaderboard ranking record containing non-PII display metrics.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player owning this leaderboard entry.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Public player display name shown on the leaderboard.",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Optional public profile avatar URL.",
+          "maxLength": 500
+        },
+        "highScore": {
+          "type": "number",
+          "description": "Highest level score achieved by the player."
+        },
+        "unlockedLevel": {
+          "type": "number",
+          "description": "Highest unlocked level reached by the player."
+        },
+        "totalStars": {
+          "type": "number",
+          "description": "Total stars earned across all completed levels."
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Must be true so the non-PII entry is eligible for global leaderboard queries."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the leaderboard entry was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest leaderboard sync."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "highScore",
+        "unlockedLevel",
+        "totalStars",
+        "isPublic",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/leaderboard/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LeaderboardEntry"
+      },
+      "description": "Global public leaderboard entries keyed by the player's Firebase Auth UID."
+    }
+  }
+}

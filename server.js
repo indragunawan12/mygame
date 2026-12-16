@@ -8,7 +8,13 @@ const HOST = '0.0.0.0';
 app.use(
   express.static(path.join(__dirname), {
     setHeaders: (res, filePath) => {
-      if (filePath.endsWith('sw.js') || filePath.endsWith('.html') || filePath.endsWith('.js')) {
+      if (
+        filePath.endsWith('sw.js') ||
+        filePath.endsWith('.html') ||
+        filePath.endsWith('.js') ||
+        filePath.endsWith('.mjs') ||
+        filePath.endsWith('.json')
+      ) {
         res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       }
     }

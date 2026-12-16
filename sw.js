@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mygame-update-v11-network-first';
+const CACHE_NAME = 'mygame-update-v13-network-first';
 const ASSETS = [
   './',
   './index.html',
@@ -31,7 +31,7 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Jangan cache request API Google Apps Script (cloud sync)
+  // Jangan cache request API Google Apps Script (cloud sync & leaderboard)
   if (url.hostname.includes('script.google.com') || url.hostname.includes('googleusercontent.com')) {
     return;
   }

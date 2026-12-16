@@ -882,8 +882,14 @@ function loadLocalState() {
   pullFromCloudOnBoot();
 }
 
-async function pullFromCloudOnBoot() {
+let lastCloudPullAt = 0;
+const CLOUD_PULL_VISIBILITY_COOLDOWN_MS = 3 * 60 * 1000;
+
+async function pullFromCloudOnBoot(force = false) {
   if (!playerState.username || !playerState.passwordHash || GAS_URL.includes("MASUKKAN_URL")) return;
+  const now = Date.now();
+  if (!force && now - lastCloudPullAt < CLOUD_PULL_VISIBILITY_COOLDOWN_MS) return;
+  lastCloudPullAt = now;
 
   const statusEl = document.getElementById("syncStatus");
   if (statusEl) {
@@ -939,7 +945,7 @@ async function pullFromCloudOnBoot() {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && playerState.username) {
-    pullFromCloudOnBoot();
+    pullFromCloudOnBoot(false);
   }
 });
 
@@ -1039,12 +1045,39 @@ function resumeOrStartLevel() {
   startLevel(currentLevel);
 }
 
-async function syncToCloud() {
-  saveLocalState();
+let syncToCloudTimer = null;
+let hasPendingCloudSync = false;
+const SYNC_DEBOUNCE_MS = 1500;
+
+function buildCloudSyncPayload() {
+  return JSON.stringify({
+    action: "sync",
+    username: playerState.username,
+    password_hash: playerState.passwordHash,
+    level: playerState.unlockedLevel,
+    high_score: playerState.highScore,
+    level_scores: playerState.levelScores,
+    hint_enabled: playerState.hintEnabled,
+    coins: playerState.coins,
+    lives: playerState.lives,
+    last_life_ts: playerState.lastLifeTs,
+    boosters: playerState.boosters,
+    daily_reward: playerState.dailyReward,
+    claimed_star_chests: playerState.claimedStarChests,
+    level_stars: playerState.levelStars
+  });
+}
+
+async function flushCloudSync(keepalive = false) {
+  if (syncToCloudTimer) {
+    clearTimeout(syncToCloudTimer);
+    syncToCloudTimer = null;
+  }
+  hasPendingCloudSync = false;
   if (!playerState.username || !playerState.passwordHash || GAS_URL.includes("MASUKKAN_URL")) return;
 
   const statusEl = document.getElementById("syncStatus");
-  if (statusEl) {
+  if (statusEl && !keepalive) {
     statusEl.textContent = "Menyimpan progres...";
     statusEl.className = "text-xs text-amber-400 mt-1";
   }
@@ -1053,22 +1086,8 @@ async function syncToCloud() {
     const res = await fetch(GAS_URL, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({
-        action: "sync",
-        username: playerState.username,
-        password_hash: playerState.passwordHash,
-        level: playerState.unlockedLevel,
-        high_score: playerState.highScore,
-        level_scores: playerState.levelScores,
-        hint_enabled: playerState.hintEnabled,
-        coins: playerState.coins,
-        lives: playerState.lives,
-        last_life_ts: playerState.lastLifeTs,
-        boosters: playerState.boosters,
-        daily_reward: playerState.dailyReward,
-        claimed_star_chests: playerState.claimedStarChests,
-        level_stars: playerState.levelStars
-      })
+      body: buildCloudSyncPayload(),
+      keepalive
     });
     const data = await res.json();
     if (data.status === "success" && statusEl) {
@@ -1082,6 +1101,28 @@ async function syncToCloud() {
     }
   }
 }
+
+function syncToCloud(immediate = false) {
+  saveLocalState();
+  if (!playerState.username || !playerState.passwordHash || GAS_URL.includes("MASUKKAN_URL")) return;
+
+  if (immediate) {
+    flushCloudSync(false);
+    return;
+  }
+
+  hasPendingCloudSync = true;
+  if (syncToCloudTimer) clearTimeout(syncToCloudTimer);
+  syncToCloudTimer = setTimeout(() => {
+    flushCloudSync(false);
+  }, SYNC_DEBOUNCE_MS);
+}
+
+window.addEventListener("pagehide", () => {
+  if (hasPendingCloudSync && playerState.username && playerState.passwordHash) {
+    flushCloudSync(true);
+  }
+});
 
 // ==========================================
 // INISIALISASI PAPAN & LOGIKA MATCH-3
@@ -4075,51 +4116,369 @@ function updateHeaderUI() {
 }
 
 // ==========================================
-// MODAL LEVEL & MODAL AUTH (HASHED PASSWORD)
+// MODAL LEADERBOARD (GOOGLE APPS SCRIPT - ON DEMAND) & MODAL AUTH
 // ==========================================
-function openLevelModal() {
-  const grid = document.getElementById("levelGrid");
-  grid.innerHTML = "";
-  const maxShow = Math.max(30, playerState.unlockedLevel + 10);
+const LEADERBOARD_CACHE_TTL_MS = 60 * 1000;
+const LEADERBOARD_REFRESH_COOLDOWN_MS = 15 * 1000;
 
-  for (let i = 1; i <= maxShow; i++) {
-    const unlocked = i <= playerState.unlockedLevel;
-    const stars = playerState.levelStars?.[i] || 0;
-    const btn = document.createElement("button");
-    btn.className = `py-2 rounded-xl text-xs font-extrabold border transition active:scale-95 tabular-nums flex flex-col items-center justify-center gap-0.5 ${
-      i === currentLevel
-        ? "bg-amber-400 text-slate-950 border-amber-300"
-        : unlocked
-        ? "bg-white/10 hover:bg-white/20 border-white/15 text-white"
-        : "bg-slate-900/60 border-white/5 text-slate-600 cursor-not-allowed"
-    }`;
-    if (unlocked) {
-      const starStr = stars > 0 ? "⭐".repeat(stars) + "☆".repeat(3 - stars) : "☆☆☆";
-      btn.innerHTML = `<span>${i}</span><span class="text-[9px] leading-none opacity-90">${starStr}</span>`;
-      btn.onclick = () => {
-        playSelectSound();
-        closeLevelModal();
-        if (playerState.lives <= 0) {
-          openLivesModal();
-          return;
-        }
-        showGameScreen();
-        startLevel(i);
-      };
-    } else {
-      btn.textContent = "🔒";
-    }
-    grid.appendChild(btn);
-  }
+let leaderboardEntries = [];
+let leaderboardSortKey = "highScore";
+let leaderboardLoading = false;
+let leaderboardError = "";
+let leaderboardNotice = "";
+let leaderboardFetchedAt = 0;
+let leaderboardFetchPromise = null;
 
-  const modal = document.getElementById("levelModal");
-  modal.classList.remove("hidden");
-  modal.classList.add("flex");
+function escapeHtml(text) {
+  return String(text || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-function closeLevelModal() {
-  document.getElementById("levelModal").classList.add("hidden");
-  document.getElementById("levelModal").classList.remove("flex");
+function sumStarsMap(rawMap) {
+  if (!rawMap) return 0;
+  let obj = rawMap;
+  if (typeof obj === "string") {
+    try {
+      obj = JSON.parse(obj);
+    } catch (e) {
+      return 0;
+    }
+  }
+  if (!obj || typeof obj !== "object") return 0;
+  return Object.values(obj).reduce((sum, v) => sum + Math.max(0, Math.min(3, Number(v) || 0)), 0);
+}
+
+function computeStarsFromScores(rawScores) {
+  if (!rawScores) return 0;
+  let obj = rawScores;
+  if (typeof obj === "string") {
+    try {
+      obj = JSON.parse(obj);
+    } catch (e) {
+      return 0;
+    }
+  }
+  if (!obj || typeof obj !== "object") return 0;
+  let total = 0;
+  Object.entries(obj).forEach(([lvlStr, sc]) => {
+    const lNum = Number(lvlStr);
+    const scoreNum = Number(sc) || 0;
+    if (lNum > 0 && scoreNum > 0) {
+      total += calculateStars(scoreNum, lNum, getLevelConfig(lNum));
+    }
+  });
+  return total;
+}
+
+function normalizeGasLeaderboardRows(rawRows) {
+  if (!Array.isArray(rawRows)) return [];
+  return rawRows
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const username = String(item.username || item.name || "").trim();
+      if (!username) return null;
+      const unlockedLevel = Math.max(1, Number(item.unlockedLevel ?? item.level ?? 1) || 1);
+      const highScore = Math.max(0, Number(item.highScore ?? item.high_score ?? 0) || 0);
+      const explicitStars = Number(item.totalStars ?? item.total_stars);
+      let totalStars = 0;
+      if (Number.isFinite(explicitStars) && explicitStars >= 0) {
+        totalStars = Math.floor(explicitStars);
+      } else if (item.level_stars || item.levelStars) {
+        totalStars = sumStarsMap(item.level_stars ?? item.levelStars);
+      } else if (item.level_scores || item.levelScores) {
+        totalStars = computeStarsFromScores(item.level_scores ?? item.levelScores);
+      }
+      return {
+        username,
+        unlockedLevel,
+        highScore,
+        totalStars
+      };
+    })
+    .filter(Boolean);
+}
+
+function getSortedLeaderboardEntries() {
+  const list = leaderboardEntries.slice();
+  list.sort((a, b) => {
+    if (leaderboardSortKey === "unlockedLevel") {
+      return (
+        b.unlockedLevel - a.unlockedLevel ||
+        b.totalStars - a.totalStars ||
+        b.highScore - a.highScore
+      );
+    }
+    if (leaderboardSortKey === "totalStars") {
+      return (
+        b.totalStars - a.totalStars ||
+        b.unlockedLevel - a.unlockedLevel ||
+        b.highScore - a.highScore
+      );
+    }
+    return (
+      b.highScore - a.highScore ||
+      b.unlockedLevel - a.unlockedLevel ||
+      b.totalStars - a.totalStars
+    );
+  });
+  return list;
+}
+
+function setLeaderboardTab(sortKey) {
+  leaderboardSortKey = sortKey;
+  const tabs = [
+    { id: "lbTabScore", key: "highScore" },
+    { id: "lbTabLevel", key: "unlockedLevel" },
+    { id: "lbTabStars", key: "totalStars" }
+  ];
+  tabs.forEach((t) => {
+    const btn = document.getElementById(t.id);
+    if (!btn) return;
+    if (t.key === sortKey) {
+      btn.className = "py-1.5 rounded-xl text-[11px] font-extrabold bg-amber-400 text-slate-950 transition";
+    } else {
+      btn.className = "py-1.5 rounded-xl text-[11px] font-extrabold text-slate-300 hover:text-white transition";
+    }
+  });
+  renderLeaderboardModal();
+}
+
+function openAuthFromLeaderboard() {
+  closeLeaderboardModal();
+  openAuthModal();
+}
+
+async function fetchGasLeaderboard() {
+  if (GAS_URL.includes("MASUKKAN_URL")) {
+    throw new Error("NOT_CONFIGURED");
+  }
+  const res = await fetch(GAS_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({
+      action: "leaderboard",
+      limit: 50
+    })
+  });
+  const text = await res.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch (e) {
+    throw new Error("ENDPOINT_NOT_READY");
+  }
+  if (!data || data.status === "error") {
+    throw new Error(data?.message || "ENDPOINT_NOT_READY");
+  }
+  const rows = data.leaderboard || data.users || data.data || [];
+  return normalizeGasLeaderboardRows(rows);
+}
+
+async function refreshLeaderboard(isManualRefresh = false) {
+  const modal = document.getElementById("leaderboardModal");
+  const now = Date.now();
+  leaderboardNotice = "";
+
+  // Hemat kuota: jika sudah ada fetch berjalan, pakai yang sedang berjalan
+  if (leaderboardFetchPromise) {
+    return leaderboardFetchPromise;
+  }
+
+  // Hemat kuota: saat modal dibuka ulang < 60 detik, gunakan cache lokal
+  if (!isManualRefresh && leaderboardFetchedAt > 0 && now - leaderboardFetchedAt < LEADERBOARD_CACHE_TTL_MS && !leaderboardError) {
+    renderLeaderboardModal();
+    return;
+  }
+
+  // Anti-spam tombol refresh manual (cooldown 15 detik)
+  if (isManualRefresh && leaderboardFetchedAt > 0 && now - leaderboardFetchedAt < LEADERBOARD_REFRESH_COOLDOWN_MS) {
+    const waitSec = Math.ceil((LEADERBOARD_REFRESH_COOLDOWN_MS - (now - leaderboardFetchedAt)) / 1000);
+    leaderboardNotice = `Data baru saja dimuat. Tunggu ${waitSec} dtk untuk muat ulang.`;
+    renderLeaderboardModal();
+    return;
+  }
+
+  leaderboardLoading = true;
+  leaderboardError = "";
+  if (modal && !modal.classList.contains("hidden")) {
+    renderLeaderboardModal();
+  }
+
+  leaderboardFetchPromise = (async () => {
+    try {
+      // Pastikan progres terbaru tersimpan dulu kalau ada pending sync
+      if (hasPendingCloudSync && playerState.username && playerState.passwordHash) {
+        await flushCloudSync(false);
+      }
+      leaderboardEntries = await fetchGasLeaderboard();
+      leaderboardFetchedAt = Date.now();
+    } catch (err) {
+      if (err && err.message === "ENDPOINT_NOT_READY") {
+        leaderboardError = "Endpoint 'leaderboard' belum aktif di Google Apps Script kamu.";
+      } else {
+        leaderboardError = "Gagal memuat peringkat pemain. Periksa koneksi internet.";
+      }
+    } finally {
+      leaderboardLoading = false;
+      leaderboardFetchPromise = null;
+      renderLeaderboardModal();
+    }
+  })();
+
+  return leaderboardFetchPromise;
+}
+
+function renderLeaderboardModal() {
+  const sorted = getSortedLeaderboardEntries();
+  const currentUsername = (playerState.username || "").trim().toLowerCase();
+  const selfIdx = currentUsername
+    ? sorted.findIndex((e) => e.username.toLowerCase() === currentUsername)
+    : -1;
+
+  const selfNameEl = document.getElementById("lbSelfName");
+  const selfStatsEl = document.getElementById("lbSelfStats");
+  const selfBadgeEl = document.getElementById("lbSelfRankBadge");
+  const authHintEl = document.getElementById("lbAuthHint");
+  const accountBtnEl = document.getElementById("lbAccountBtn");
+  const cacheNoteEl = document.getElementById("lbCacheNote");
+
+  if (selfNameEl) {
+    selfNameEl.textContent = playerState.username ? `@${playerState.username}` : "Pemain Tamu";
+  }
+  if (selfStatsEl) {
+    selfStatsEl.textContent = `Lv ${playerState.unlockedLevel} • ${getTotalStars()} ⭐ • Rekor ${Number(playerState.highScore || 0).toLocaleString("id-ID")}`;
+  }
+
+  if (selfBadgeEl) {
+    if (playerState.username && selfIdx >= 0) {
+      selfBadgeEl.textContent = `Peringkat #${selfIdx + 1}`;
+      selfBadgeEl.className = "px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-400/40 text-[11px] font-extrabold text-emerald-300 tabular-nums shrink-0";
+    } else if (playerState.username) {
+      selfBadgeEl.textContent = "Akun Cloud";
+      selfBadgeEl.className = "px-2.5 py-1 rounded-xl bg-sky-500/20 border border-sky-400/40 text-[11px] font-extrabold text-sky-300 tabular-nums shrink-0";
+    } else {
+      selfBadgeEl.textContent = "Tamu";
+      selfBadgeEl.className = "px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/30 text-[11px] font-extrabold text-amber-300 tabular-nums shrink-0";
+    }
+  }
+
+  if (authHintEl && accountBtnEl) {
+    if (playerState.username) {
+      authHintEl.textContent = `✓ Terhubung ke akun @${playerState.username}`;
+      authHintEl.className = "text-[11px] text-emerald-300 leading-snug truncate";
+      accountBtnEl.textContent = "Akun";
+      accountBtnEl.className = "px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-slate-200 text-[11px] font-bold transition active:scale-95 whitespace-nowrap shrink-0";
+    } else {
+      authHintEl.textContent = "Login atau daftar akun agar skor & peringkatmu tersimpan.";
+      authHintEl.className = "text-[11px] text-slate-400 leading-snug";
+      accountBtnEl.textContent = "Login / Daftar";
+      accountBtnEl.className = "px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-extrabold transition active:scale-95 whitespace-nowrap shrink-0";
+    }
+  }
+
+  if (cacheNoteEl) {
+    if (leaderboardNotice) {
+      cacheNoteEl.textContent = leaderboardNotice;
+      cacheNoteEl.className = "text-[10px] text-amber-300 text-center -mt-1";
+    } else if (leaderboardFetchedAt > 0) {
+      const timeStr = new Date(leaderboardFetchedAt).toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      });
+      cacheNoteEl.textContent = `Diperbarui pukul ${timeStr} (cache 60 dtk agar hemat kuota)`;
+      cacheNoteEl.className = "text-[10px] text-slate-400 text-center -mt-1";
+    } else {
+      cacheNoteEl.className = "text-[10px] text-slate-400 text-center -mt-1 hidden";
+    }
+  }
+
+  const listEl = document.getElementById("leaderboardList");
+  if (!listEl) return;
+
+  if (leaderboardLoading) {
+    listEl.innerHTML = `<div class="py-10 text-center text-xs text-slate-400 font-semibold">Memuat peringkat pemain...</div>`;
+    return;
+  }
+
+  if (leaderboardError) {
+    listEl.innerHTML = `<div class="py-8 px-4 text-center space-y-2">
+      <p class="text-xs text-rose-400 font-semibold">${escapeHtml(leaderboardError)}</p>
+      <button onclick="refreshLeaderboard(true)" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-bold text-white transition">Coba Lagi</button>
+    </div>`;
+    return;
+  }
+
+  if (!sorted.length) {
+    listEl.innerHTML = `<div class="py-10 px-4 text-center space-y-1.5">
+      <p class="text-2xl">🏆</p>
+      <p class="text-xs font-bold text-slate-200">Belum ada data peringkat</p>
+      <p class="text-[11px] text-slate-400">Daftar atau login akun MyGame untuk masuk ke peringkat pemain!</p>
+    </div>`;
+    return;
+  }
+
+  listEl.innerHTML = sorted
+    .map((entry, idx) => {
+      const rank = idx + 1;
+      const isSelf = !!(currentUsername && entry.username.toLowerCase() === currentUsername);
+      const medal = rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : `#${rank}`;
+      const rowBg = isSelf
+        ? "bg-indigo-500/20 border-indigo-400/50"
+        : rank === 1
+        ? "bg-amber-400/12 border-amber-400/35"
+        : rank === 2
+        ? "bg-slate-300/10 border-slate-300/25"
+        : rank === 3
+        ? "bg-orange-400/10 border-orange-400/25"
+        : "bg-white/5 border-white/10";
+      const safeName = escapeHtml(`@${entry.username}`);
+      const initial = escapeHtml(entry.username.charAt(0).toUpperCase() || "P");
+
+      let primaryMetric = `${entry.highScore.toLocaleString("id-ID")}`;
+      let metricLabel = "Skor";
+      if (leaderboardSortKey === "unlockedLevel") {
+        primaryMetric = `Lv ${entry.unlockedLevel}`;
+        metricLabel = `${entry.highScore.toLocaleString("id-ID")} pts`;
+      } else if (leaderboardSortKey === "totalStars") {
+        primaryMetric = `${entry.totalStars} ⭐`;
+        metricLabel = `Lv ${entry.unlockedLevel}`;
+      }
+
+      return `<div class="p-2.5 rounded-2xl border ${rowBg} flex items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <span class="w-7 text-center font-extrabold ${rank <= 3 ? "text-base" : "text-xs text-slate-400"} tabular-nums shrink-0">${medal}</span>
+          <div class="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-purple-600 flex items-center justify-center text-xs font-extrabold text-white shrink-0">${initial}</div>
+          <div class="min-w-0">
+            <p class="text-xs font-extrabold text-white truncate">${safeName}${isSelf ? ' <span class="text-indigo-300">(Kamu)</span>' : ""}</p>
+            <p class="text-[10px] text-slate-400 tabular-nums truncate">Lv ${entry.unlockedLevel} • ${entry.totalStars} ⭐</p>
+          </div>
+        </div>
+        <div class="text-right shrink-0 tabular-nums">
+          <p class="text-xs sm:text-sm font-extrabold text-amber-300 leading-tight">${primaryMetric}</p>
+          <p class="text-[10px] text-slate-400 leading-tight">${metricLabel}</p>
+        </div>
+      </div>`;
+    })
+    .join("");
+}
+
+function openLeaderboardModal() {
+  playSelectSound();
+  const modal = document.getElementById("leaderboardModal");
+  modal.classList.remove("hidden");
+  modal.classList.add("flex");
+  setLeaderboardTab(leaderboardSortKey);
+  refreshLeaderboard(false);
+}
+
+function closeLeaderboardModal() {
+  document.getElementById("leaderboardModal").classList.add("hidden");
+  document.getElementById("leaderboardModal").classList.remove("flex");
 }
 
 function openAuthModal() {
@@ -4206,6 +4565,7 @@ async function handleAuthSubmit(e) {
       updateHeaderUI();
       updateBoosterUI();
       updateHintButtonUI();
+      leaderboardFetchedAt = 0;
       closeAuthModal();
       const gameScreen = document.getElementById("gameScreen");
       if (gameScreen && !gameScreen.classList.contains("hidden")) {
@@ -4328,3 +4688,5 @@ setInterval(() => {
 
 window.__MYGAME_V4_READY__ = true;
 loadLocalState();
+
+

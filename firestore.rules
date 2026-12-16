@@ -1,0 +1,120 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'displayName',
+          'highScore',
+          'unlockedLevel',
+          'totalStars',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'displayName',
+          'avatarUrl',
+          'highScore',
+          'unlockedLevel',
+          'totalStars',
+          'isPublic',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 40
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 500))
+        && data.highScore is number
+        && data.highScore >= 0
+        && data.highScore <= 100000000
+        && data.unlockedLevel is number
+        && data.unlockedLevel >= 1
+        && data.unlockedLevel <= 10000
+        && data.totalStars is number
+        && data.totalStars >= 0
+        && data.totalStars <= 30000
+        && data.isPublic is bool
+        && data.isPublic == true
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isLeaderboardOwnerUpdate(entryId) {
+      return entryId == request.auth.uid
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+    }
+
+    match /leaderboard/{entryId} {
+      allow get: if isValidId(entryId) && (
+        (resource == null && isSignedIn() && entryId == request.auth.uid) ||
+        (resource != null && existing().isPublic == true)
+      );
+
+      allow list: if existing().isPublic == true;
+
+      allow create: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(entryId)
+        && isValidLeaderboardEntry(incoming())
+        && entryId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if (
+        isSignedIn() && isEmailVerified() && isValidId(entryId) && isValidLeaderboardEntry(incoming()) && (
+          isLeaderboardOwnerUpdate(entryId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'avatarUrl',
+            'highScore',
+            'unlockedLevel',
+            'totalStars',
+            'isPublic',
+            'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isSignedIn()
+        && isEmailVerified()
+        && isValidId(entryId)
+        && entryId == request.auth.uid
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}
