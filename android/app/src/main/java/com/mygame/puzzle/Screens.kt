@@ -489,26 +489,7 @@ private fun GameScreen(vm: Match3ViewModel) {
         ) {
             BoardCanvasView(vm = vm, modifier = Modifier.fillMaxWidth())
 
-            AnimatedVisibility(
-                visible = vm.comboToastText != null,
-                enter = fadeIn(tween(140)) + scaleIn(tween(180), initialScale = 0.6f),
-                exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.9f)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xD9020617))
-                        .border(1.dp, Color(0x73FCD34D), RoundedCornerShape(16.dp))
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = vm.comboToastText.orEmpty(),
-                        color = Color(0xFFFCD34D),
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
-            }
+            ComboToastOverlay(vm.comboToastText)
         }
 
         // Booster Prompt + Bar
@@ -594,6 +575,30 @@ private fun GameScreen(vm: Match3ViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ComboToastOverlay(comboText: String?) {
+    AnimatedVisibility(
+        visible = comboText != null,
+        enter = fadeIn(tween(140)) + scaleIn(tween(180), initialScale = 0.6f),
+        exit = fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.9f)
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xD9020617))
+                .border(1.dp, Color(0x73FCD34D), RoundedCornerShape(16.dp))
+                .padding(horizontal = 20.dp, vertical = 10.dp)
+        ) {
+            Text(
+                text = comboText.orEmpty(),
+                color = Color(0xFFFCD34D),
+                fontSize = 22.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
         }
     }
 }
