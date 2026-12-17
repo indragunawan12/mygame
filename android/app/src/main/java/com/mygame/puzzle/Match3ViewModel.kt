@@ -258,7 +258,10 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun hasSavedGame(): Boolean = storage.hasActiveBoardSession()
+    fun hasSavedGame(): Boolean {
+        val saved = storage.loadBoardSession() ?: return false
+        return saved.moves > 0 && saved.currentLevel >= playerState.unlockedLevel
+    }
 
     // ==========================================
     // NYAWA, HADIAH HARIAN, PETI BINTANG & TOKO
@@ -451,6 +454,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                 if (playerState.unlockedLevel > prevLvl) {
                     storage.clearBoardSession()
                     currentLevel = playerState.unlockedLevel
+                    levelConfig = LevelsRepository.getLevelConfig(currentLevel)
                     if (isInGame) startLevel(currentLevel)
                 }
             } else {
@@ -473,16 +477,23 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             val res = CloudSyncApi.authenticate(action, cleanUser, hash, playerState)
             authBusy = false
             if (res.success && res.userJson != null) {
+                val prevLvl = playerState.unlockedLevel
                 playerState = CloudSyncApi.applyCloudSnapshot(
                     playerState.copy(username = cleanUser, passwordHash = hash),
                     res.userJson
                 )
                 storage.savePlayerState(playerState)
+                val savedSession = storage.loadBoardSession()
+                if (playerState.unlockedLevel > prevLvl || (savedSession != null && savedSession.currentLevel < playerState.unlockedLevel)) {
+                    storage.clearBoardSession()
+                }
+                currentLevel = playerState.unlockedLevel
+                levelConfig = LevelsRepository.getLevelConfig(currentLevel)
                 updateSyncLabel()
                 leaderboardUpdatedAtMs = 0L
                 showAuthModal = false
                 if (isInGame) {
-                    startLevel(playerState.unlockedLevel)
+                    startLevel(currentLevel)
                 }
             } else {
                 authFeedback = res.message
@@ -545,7 +556,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
     // ==========================================
     fun enterGameFromHome() {
         syncLivesRegen()
-        val hasSaved = storage.hasActiveBoardSession()
+        val hasSaved = hasSavedGame()
         if (!hasSaved && playerState.lives <= 0) {
             showLivesModal = true
             return
@@ -695,7 +706,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun resumeOrStartLevel() {
         val saved = storage.loadBoardSession()
-        if (saved != null && saved.moves > 0) {
+        if (saved != null && saved.moves > 0 && saved.currentLevel >= playerState.unlockedLevel) {
             activeRunId++
             currentLevel = saved.currentLevel
             levelConfig = LevelsRepository.getLevelConfig(currentLevel)
@@ -725,6 +736,10 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             scheduleHint()
             return
         }
+        if (saved != null && saved.currentLevel < playerState.unlockedLevel) {
+            storage.clearBoardSession()
+        }
+        currentLevel = max(currentLevel, playerState.unlockedLevel)
         startLevel(currentLevel)
     }
 

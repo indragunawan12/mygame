@@ -1443,7 +1443,7 @@ function resumeOrStartLevel() {
   if (savedSession) {
     try {
       const s = JSON.parse(savedSession);
-      if (s && s.board && s.board.length === BOARD_SIZE && s.moves > 0) {
+      if (s && s.board && s.board.length === BOARD_SIZE && s.moves > 0 && (Number(s.currentLevel) || 1) >= (playerState.unlockedLevel || 1)) {
         activeRunId++;
         currentLevel = s.currentLevel;
         levelConfig = getLevelConfig(currentLevel);
@@ -1506,6 +1506,8 @@ function resumeOrStartLevel() {
       }
     } catch (e) {}
   }
+  clearBoardSession();
+  currentLevel = Math.max(currentLevel || 1, playerState.unlockedLevel || 1);
   startLevel(currentLevel);
 }
 
@@ -5280,9 +5282,15 @@ async function handleAuthSubmit(e) {
     const data = await res.json();
 
     if (data.status === "success") {
+      const prevUnlocked = playerState.unlockedLevel || 1;
       playerState.username = data.user.username;
       playerState.passwordHash = passwordHash;
       applyCloudUserSnapshot(data.user);
+
+      if ((playerState.unlockedLevel || 1) > prevUnlocked) {
+        clearBoardSession();
+      }
+      currentLevel = playerState.unlockedLevel || 1;
 
       document.getElementById("authPass").value = "";
       saveLocalState();
@@ -5293,7 +5301,7 @@ async function handleAuthSubmit(e) {
       closeAuthModal();
       const gameScreen = document.getElementById("gameScreen");
       if (gameScreen && !gameScreen.classList.contains("hidden")) {
-        startLevel(playerState.unlockedLevel);
+        startLevel(currentLevel);
       }
     } else {
       feedback.textContent = data.message;
@@ -5382,7 +5390,7 @@ function enterGameFromHome() {
   if (savedSession) {
     try {
       const s = JSON.parse(savedSession);
-      if (s && s.board && s.moves > 0) hasActiveBoard = true;
+      if (s && s.board && s.moves > 0 && (Number(s.currentLevel) || 1) >= (playerState.unlockedLevel || 1)) hasActiveBoard = true;
     } catch (e) {}
   }
   if (!hasActiveBoard && playerState.lives <= 0) {
@@ -5442,6 +5450,10 @@ function normalizeApkUrl(raw) {
 }
 
 function resolveAndroidApkUrl() {
+  if (typeof location !== "undefined" && location.hostname && !location.hostname.endsWith(".github.io") && /^https?:$/i.test(location.protocol)) {
+    return "/download-apk";
+  }
+
   const configured = normalizeApkUrl(ANDROID_APK_URL);
   if (configured) return configured;
 

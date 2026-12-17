@@ -191,8 +191,8 @@ object CloudSyncApi {
     }
 
     fun applyCloudSnapshot(local: PlayerState, cloudUser: JSONObject): PlayerState {
-        val cloudLevel = cloudUser.optInt("level", 1).coerceAtLeast(1)
-        val cloudHigh = cloudUser.optInt("high_score", 0).coerceAtLeast(0)
+        val cloudLevel = cloudUser.optInt("level", cloudUser.optInt("unlockedLevel", 1)).coerceAtLeast(1)
+        val cloudHigh = cloudUser.optInt("high_score", cloudUser.optInt("highScore", 0)).coerceAtLeast(0)
 
         val mergedScores = local.levelScores.toMutableMap()
         val cloudScores = parseIntMap(cloudUser.opt("level_scores"))
