@@ -38,11 +38,13 @@ jobs:
         working-directory: android
         run: |
           set -o pipefail
-          if ! gradle :app:assembleDebug --no-daemon --console=plain --stacktrace 2>&1 | tee ../gradle-build.log; then
+          if ! gradle :app:assembleDebug --no-daemon --console=plain 2>&1 | tee ../gradle-build.log; then
             echo "## Build Debug APK Gagal" >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
-            tail -n 80 ../gradle-build.log >> "$GITHUB_STEP_SUMMARY"
+            grep -E "^e: |^> Task .* FAILED|FAILURE:|What went wrong" -A 10 ../gradle-build.log | head -n 120 >> "$GITHUB_STEP_SUMMARY" || tail -n 80 ../gradle-build.log >> "$GITHUB_STEP_SUMMARY"
             echo '```' >> "$GITHUB_STEP_SUMMARY"
+            echo "=== RINGKASAN ERROR KOTLIN/GRADLE ==="
+            grep -E "^e: |^> Task .* FAILED|FAILURE:|What went wrong" -A 10 ../gradle-build.log | head -n 120 || true
             exit 1
           fi
 
