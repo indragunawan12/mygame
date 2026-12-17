@@ -1,6 +1,7 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
+const { Readable } = require('stream');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -16,7 +17,7 @@ function getConfiguredApkUrl() {
   return '';
 }
 
-app.get(['/download-apk', '/MyGame.apk'], (req, res, next) => {
+app.get(['/download-apk', '/MyGame.apk'], async (req, res) => {
   const localCandidates = [
     path.join(__dirname, 'MyGame.apk'),
     path.join(__dirname, 'public', 'MyGame.apk')
@@ -26,14 +27,52 @@ app.get(['/download-apk', '/MyGame.apk'], (req, res, next) => {
       return res.download(filePath, 'MyGame.apk');
     }
   }
+
   const remoteApk = getConfiguredApkUrl();
-  if (remoteApk) {
-    return res.redirect(302, remoteApk);
+  if (!remoteApk) {
+    if (req.path === '/MyGame.apk') {
+      return res.status(404).send('MyGame.apk belum tersedia.');
+    }
+    return res.redirect(302, '/?apk=setup');
   }
-  if (req.path === '/MyGame.apk') {
-    return res.status(404).send('MyGame.apk belum tersedia. Push project ke GitHub agar Actions membangun APK, atau isi ANDROID_APK_URL.');
+
+  const controller = new AbortController();
+  res.on('close', () => {
+    if (!res.writableEnded) controller.abort();
+  });
+
+  try {
+    const upstream = await fetch(remoteApk, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: { 'User-Agent': 'MyGame-APK-Proxy/1.0' }
+    });
+
+    if (!upstream.ok || !upstream.body) {
+      return res.redirect(302, remoteApk);
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="MyGame.apk"');
+    res.setHeader('Cache-Control', 'no-store');
+    const contentLen = upstream.headers.get('content-length');
+    if (contentLen) {
+      res.setHeader('Content-Length', contentLen);
+    }
+
+    const nodeStream = Readable.fromWeb(upstream.body);
+    nodeStream.on('error', () => {
+      if (!res.headersSent) res.status(502).end('Gagal mengunduh APK');
+      else res.end();
+    });
+    nodeStream.pipe(res);
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    if (!res.headersSent) {
+      return res.redirect(302, remoteApk);
+    }
   }
-  return res.redirect(302, '/?apk=setup');
 });
 
 app.use(

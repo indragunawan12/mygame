@@ -1,4 +1,4 @@
-const CACHE_NAME = 'mygame-update-v21-network-first';
+const CACHE_NAME = 'mygame-update-v22-network-first';
 const ASSETS = [
   './',
   './index.html',
@@ -31,8 +31,14 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(event.request.url);
 
-  // Jangan cache request API Google Apps Script (cloud sync & leaderboard)
-  if (url.hostname.includes('script.google.com') || url.hostname.includes('googleusercontent.com')) {
+  // Jangan pernah intercept download file APK atau request API Google Apps Script
+  if (
+    url.pathname === '/download-apk' ||
+    url.pathname === '/MyGame.apk' ||
+    url.hostname.includes('script.google.com') ||
+    url.hostname.includes('googleusercontent.com') ||
+    url.hostname.includes('github.com')
+  ) {
     return;
   }
 
