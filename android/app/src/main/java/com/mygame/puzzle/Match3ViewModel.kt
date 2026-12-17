@@ -390,12 +390,13 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
         onLaunchInstaller(file)
     }
 
-    fun onReturnedFromInstallPermissionSettings() {
+    fun onReturnedFromInstallPermissionSettings(onLaunchInstaller: ((File) -> Unit)? = null) {
         val ctx = getApplication<Application>()
         val file = downloadedApkFile
         if (AppUpdater.canInstallPackages(ctx) && file != null && file.exists()) {
             needsInstallPermission = false
-            pendingInstallCallback?.invoke(file)
+            val launcher = onLaunchInstaller ?: pendingInstallCallback
+            launcher?.invoke(file)
         }
     }
 
@@ -740,6 +741,18 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
     private fun copyBoard(src: Array<Array<Cell>>): Array<Array<Cell>> =
         Array(GameConstants.BOARD_SIZE) { r -> Array(GameConstants.BOARD_SIZE) { c -> src[r][c] } }
 
+    private fun copyBoardWithoutMotion(src: Array<Array<Cell>>): Array<Array<Cell>> =
+        Array(GameConstants.BOARD_SIZE) { r ->
+            Array(GameConstants.BOARD_SIZE) { c ->
+                val cell = src[r][c]
+                if (cell.fromRow != null || cell.fromCol != null) {
+                    cell.copy(fromRow = null, fromCol = null)
+                } else {
+                    cell
+                }
+            }
+        }
+
     private fun publishBoard(
         grid: Array<Array<Cell>>,
         kind: MotionKind = MotionKind.NONE,
@@ -1034,15 +1047,35 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             rescueWithExplosiveItems(false)
         }
 
-        syncObstacleCountsFromBoard()
+        val introGrid = copyBoard(board)
+        for (r in 0 until GameConstants.BOARD_SIZE) {
+            for (c in 0 until GameConstants.BOARD_SIZE) {
+                if (!introGrid[r][c].isHole) {
+                    introGrid[r][c] = introGrid[r][c].copy(
+                        fromRow = (r - GameConstants.BOARD_SIZE - 1).toFloat(),
+                        fromCol = c.toFloat()
+                    )
+                }
+            }
+        }
+
+        syncObstacleCountsFromBoard(introGrid)
         initialIce = iceRemaining
         initialJelly = jellyRemaining
         initialBox = boxRemaining
         initialStone = stoneRemaining
 
-        publishBoard(board, MotionKind.GRAVITY, 390L)
+        val runId = activeRunId
+        isAnimating = true
+        publishBoard(introGrid, MotionKind.GRAVITY, 390L)
         saveSession()
-        scheduleHint()
+        viewModelScope.launch {
+            delay(410L)
+            if (runId != activeRunId) return@launch
+            publishBoard(copyBoardWithoutMotion(board), MotionKind.NONE)
+            isAnimating = false
+            scheduleHint()
+        }
     }
 
     private fun rollNaturalSpecial(chance: Double): SpecialType {
@@ -1111,7 +1144,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun onBoardSwipe(r1: Int, c1: Int, dr: Int, dc: Int) {
+    fun onBoardSwipe(r1: Int, c1: Int, dr: Int, dc: Int, dragRatio: Float = 0f) {
         if (isAnimating || moves <= 0 || activeBooster != null) return
         val r2 = r1 + dr
         val c2 = c1 + dc
@@ -1120,25 +1153,34 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         selectedTile = null
-        attemptSwap(r1, c1, r2, c2)
+        attemptSwap(r1, c1, r2, c2, dragRatio)
     }
 
-    private fun swapData(grid: Array<Array<Cell>>, r1: Int, c1: Int, r2: Int, c2: Int) {
+    private fun swapData(
+        grid: Array<Array<Cell>>,
+        r1: Int,
+        c1: Int,
+        r2: Int,
+        c2: Int,
+        dragRatio: Float = 0f
+    ) {
+        val clampedRatio = dragRatio.coerceIn(0f, 0.48f)
+        val partnerRatio = clampedRatio * 0.55f
         val a = grid[r1][c1]
         val b = grid[r2][c2]
         grid[r1][c1] = a.copy(
             uid = b.uid,
             type = b.type,
             special = b.special,
-            fromRow = r2.toFloat(),
-            fromCol = c2.toFloat()
+            fromRow = r2 + (r1 - r2) * partnerRatio,
+            fromCol = c2 + (c1 - c2) * partnerRatio
         )
         grid[r2][c2] = b.copy(
             uid = a.uid,
             type = a.type,
             special = a.special,
-            fromRow = r1.toFloat(),
-            fromCol = c1.toFloat()
+            fromRow = r1 + (r2 - r1) * clampedRatio,
+            fromCol = c1 + (c2 - c1) * clampedRatio
         )
     }
 
@@ -1157,20 +1199,20 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun attemptSwap(r1: Int, c1: Int, r2: Int, c2: Int) {
+    private fun attemptSwap(r1: Int, c1: Int, r2: Int, c2: Int, dragRatio: Float = 0f) {
         val runId = activeRunId
         isAnimating = true
         clearHint()
         lastSwapCoords = GridPos(r1, c1) to GridPos(r2, c2)
         sound.playSwap()
 
-        val grid = copyBoard(board)
-        swapData(grid, r1, c1, r2, c2)
+        val grid = copyBoardWithoutMotion(board)
+        swapData(grid, r1, c1, r2, c2, dragRatio)
         spawnParticles((r1 + r2) / 2f, (c1 + c2) / 2f, Color.White, null, 4)
         publishBoard(grid, MotionKind.SWAP, 175L)
 
         viewModelScope.launch {
-            delay(180L)
+            delay(195L)
             if (runId != activeRunId) return@launch
 
             val cellA = board[r1][c1]
@@ -1189,11 +1231,12 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             val matchData = analyzeMatches()
             if (matchData.cells.isEmpty()) {
                 sound.playInvalidSwap()
-                val backGrid = copyBoard(board)
-                swapData(backGrid, r1, c1, r2, c2)
+                val backGrid = copyBoardWithoutMotion(board)
+                swapData(backGrid, r1, c1, r2, c2, 0f)
                 publishBoard(backGrid, MotionKind.SWAP, 175L)
-                delay(185L)
+                delay(195L)
                 if (runId != activeRunId) return@launch
+                publishBoard(copyBoardWithoutMotion(board), MotionKind.NONE)
                 isAnimating = false
                 scheduleHint()
                 return@launch
@@ -1514,7 +1557,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             shakeEpoch++
         }
 
-        val grid = copyBoard(board)
+        val grid = copyBoardWithoutMotion(board)
         var totalPts = 0
         var anchor: Pair<GridPos, Color>? = null
 
@@ -1882,7 +1925,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
     private fun shuffleBoard(animate: Boolean) {
         val coords = mutableListOf<GridPos>()
         val pool = mutableListOf<Cell>()
-        val grid = copyBoard(board)
+        val grid = copyBoardWithoutMotion(board)
         for (r in 0 until GameConstants.BOARD_SIZE) {
             for (c in 0 until GameConstants.BOARD_SIZE) {
                 if (grid[r][c].isCandy) {
@@ -2064,7 +2107,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                         val obsColor = Color(0xFFFBBF24)
                         val pts = 75
                         spawnParticles(r.toFloat(), c.toFloat(), obsColor, if (newHp > 0) "RETAK!" else "+$pts", 8)
-                        val g = copyBoard(board)
+                        val g = copyBoardWithoutMotion(board)
                         if (newHp > 0) {
                             g[r][c] = cell.copy(hp = newHp, justHit = true)
                             score += 35
@@ -2162,7 +2205,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                 isAnimating = true
                 clearHint()
                 sound.playSwap()
-                val g = copyBoard(board)
+                val g = copyBoardWithoutMotion(board)
                 swapData(g, first.r, first.c, r, c)
                 spawnParticles((first.r + r) / 2f, (first.c + c) / 2f, Color(0xFF38BDF8), null, 6)
                 publishBoard(g, MotionKind.SWAP, 185L)

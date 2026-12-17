@@ -26,7 +26,14 @@ class MainActivity : ComponentActivity() {
     private val unknownSourcesLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
-        attachedVm?.onReturnedFromInstallPermissionSettings()
+        val vm = attachedVm ?: return@registerForActivityResult
+        vm.onReturnedFromInstallPermissionSettings { apkFile ->
+            runCatching {
+                startActivity(AppUpdater.buildInstallIntent(this, apkFile))
+            }.onFailure {
+                vm.onInstallerLaunchFailed()
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -26,6 +26,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -61,11 +62,13 @@ fun BoardCanvasView(
 ) {
     val board = vm.board
     val motionProgress = remember { Animatable(1f) }
+    var activeMotionEpoch by remember { mutableLongStateOf(0L) }
     val shakeAnim = remember { Animatable(0f) }
 
     LaunchedEffect(vm.motionEpoch) {
         if (vm.motionEpoch > 0L) {
             motionProgress.snapTo(0f)
+            activeMotionEpoch = vm.motionEpoch
             motionProgress.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(
@@ -73,6 +76,9 @@ fun BoardCanvasView(
                     easing = FastOutSlowInEasing
                 )
             )
+        } else {
+            activeMotionEpoch = 0L
+            motionProgress.snapTo(1f)
         }
     }
 
@@ -86,12 +92,17 @@ fun BoardCanvasView(
 
     var fxClockNanos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(vm.fxList.size > 0) {
+        if (vm.fxList.isEmpty()) {
+            fxClockNanos = 0L
+            return@LaunchedEffect
+        }
         while (vm.fxList.isNotEmpty()) {
             withFrameNanos { now ->
                 fxClockNanos = now
                 vm.pruneExpiredFx(now)
             }
         }
+        fxClockNanos = 0L
     }
 
     val infinite = rememberInfiniteTransition(label = "pulse")
@@ -139,7 +150,10 @@ fun BoardCanvasView(
         }
     }
 
-    val borderColor = if (vm.activeBooster != null) Color(0xFFFACC15) else Color(0x26FFFFFF)
+    val currentBooster by rememberUpdatedState(vm.activeBooster)
+    val currentAnimating by rememberUpdatedState(vm.isAnimating)
+    val currentMoves by rememberUpdatedState(vm.moves)
+    val borderColor = if (currentBooster != null) Color(0xFFFACC15) else Color(0x26FFFFFF)
 
     Box(
         modifier = modifier
@@ -157,15 +171,16 @@ fun BoardCanvasView(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(14.dp))
-                .pointerInput(vm.activeBooster, vm.isAnimating, vm.moves) {
+                .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (currentAnimating || currentMoves <= 0) return@awaitEachGesture
                         val cellPx = size.width / GameConstants.BOARD_SIZE.toFloat()
                         if (cellPx <= 0f) return@awaitEachGesture
                         val startCol = (down.position.x / cellPx).toInt().coerceIn(0, GameConstants.BOARD_SIZE - 1)
                         val startRow = (down.position.y / cellPx).toInt().coerceIn(0, GameConstants.BOARD_SIZE - 1)
 
-                        if (vm.activeBooster != null) {
+                        if (currentBooster != null) {
                             while (true) {
                                 val event = awaitPointerEvent()
                                 val ch = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -184,38 +199,44 @@ fun BoardCanvasView(
                         var maxDist = 0f
                         val threshold = max(14f, cellPx * 0.34f)
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                dragOrigin = null
-                                dragDx = 0f
-                                dragDy = 0f
-                                if (!swiped && maxDist < cellPx * 0.22f) {
-                                    vm.onBoardTap(startRow, startCol)
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    if (!swiped && maxDist < cellPx * 0.22f) {
+                                        vm.onBoardTap(startRow, startCol)
+                                    }
+                                    break
                                 }
-                                break
-                            }
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            maxDist = max(maxDist, kotlin.math.hypot(dx, dy))
-                            dragDx = dx
-                            dragDy = dy
+                                val dx = change.position.x - down.position.x
+                                val dy = change.position.y - down.position.y
+                                maxDist = max(maxDist, kotlin.math.hypot(dx, dy))
+                                dragDx = dx
+                                dragDy = dy
 
-                            if (!swiped && (abs(dx) > threshold || abs(dy) > threshold)) {
-                                swiped = true
-                                dragOrigin = null
-                                dragDx = 0f
-                                dragDy = 0f
-                                if (abs(dx) >= abs(dy)) {
-                                    vm.onBoardSwipe(startRow, startCol, 0, if (dx > 0f) 1 else -1)
-                                } else {
-                                    vm.onBoardSwipe(startRow, startCol, if (dy > 0f) 1 else -1, 0)
+                                if (!swiped && (abs(dx) > threshold || abs(dy) > threshold)) {
+                                    swiped = true
+                                    dragOrigin = null
+                                    dragDx = 0f
+                                    dragDy = 0f
+                                    val horiz = abs(dx) >= abs(dy)
+                                    val axis = if (horiz) dx else dy
+                                    val dragRatio = (abs(axis * 0.85f) / cellPx).coerceIn(0f, 0.48f)
+                                    if (horiz) {
+                                        vm.onBoardSwipe(startRow, startCol, 0, if (dx > 0f) 1 else -1, dragRatio)
+                                    } else {
+                                        vm.onBoardSwipe(startRow, startCol, if (dy > 0f) 1 else -1, 0, dragRatio)
+                                    }
+                                    change.consume()
+                                    break
                                 }
                                 change.consume()
-                                break
                             }
-                            change.consume()
+                        } finally {
+                            dragOrigin = null
+                            dragDx = 0f
+                            dragDy = 0f
                         }
                     }
                 }
@@ -283,7 +304,11 @@ fun BoardCanvasView(
                     dragClampedPx = (axis * 0.85f).coerceIn(-cellPx * 0.48f, cellPx * 0.48f)
                 }
 
-                val t = motionProgress.value
+                val t = if (vm.motionEpoch > 0L && activeMotionEpoch != vm.motionEpoch) {
+                    0f
+                } else {
+                    motionProgress.value
+                }
                 val easedT = 1f - (1f - t).pow(3)
 
                 // 2. Draw all tiles (defer dragged tile so it stays on top)

@@ -34,6 +34,12 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
+      - name: Cache persistent Android debug keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: mygame-debug-keystore-v1
+
       - name: Build Debug APK
         working-directory: android
         run: |
@@ -55,10 +61,10 @@ jobs:
           VER_NAME=$(grep -E "versionName\s*=" android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           cat > apk-version.json <<EOF
           {
-            "versionCode": ${VER_CODE:-3},
-            "versionName": "${VER_NAME:-1.0.2}",
+            "versionCode": ${VER_CODE:-4},
+            "versionName": "${VER_NAME:-1.0.3}",
             "apkUrl": "https://github.com/indragunawan12/mygame/releases/download/latest-apk/MyGame.apk",
-            "notes": "Tampilan papan, permata, rintangan, booster, dan menu disamakan persis dengan versi web, plus notifikasi & download update langsung dari aplikasi."
+            "notes": "Perbaikan glitch animasi pada gerakan pertama di papan serta peningkatan keandalan update & instalasi APK langsung dari aplikasi."
           }
           EOF
 

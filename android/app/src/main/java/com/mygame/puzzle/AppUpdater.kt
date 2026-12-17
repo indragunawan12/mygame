@@ -53,10 +53,12 @@ object AppUpdater {
         while (redirects < 8) {
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
+                useCaches = false
                 connectTimeout = 15000
                 readTimeout = 30000
                 requestMethod = "GET"
                 setRequestProperty("User-Agent", "MyGame-Android-Updater/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("Accept", "*/*")
             }
             val code = conn.responseCode
