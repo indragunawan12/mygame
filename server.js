@@ -17,6 +17,40 @@ function getConfiguredApkUrl() {
   return '';
 }
 
+function readLocalApkVersion() {
+  let versionCode = 3;
+  let versionName = '1.0.2';
+  try {
+    const gradle = fs.readFileSync(path.join(__dirname, 'android', 'app', 'build.gradle.kts'), 'utf8');
+    const vc = gradle.match(/versionCode\s*=\s*(\d+)/);
+    const vn = gradle.match(/versionName\s*=\s*"([^"]+)"/);
+    if (vc) versionCode = Number(vc[1]);
+    if (vn) versionName = vn[1];
+  } catch (_) {}
+  return {
+    versionCode,
+    versionName,
+    apkUrl: getConfiguredApkUrl() || 'https://github.com/indragunawan12/mygame/releases/download/latest-apk/MyGame.apk',
+    notes: 'Versi terbaru MyGame Android siap diunduh.'
+  };
+}
+
+app.get('/apk-version.json', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const remoteMetaUrl = 'https://github.com/indragunawan12/mygame/releases/download/latest-apk/apk-version.json';
+  try {
+    const upstream = await fetch(`${remoteMetaUrl}?t=${Date.now()}`, {
+      redirect: 'follow',
+      headers: { 'User-Agent': 'MyGame-APK-Proxy/1.0' }
+    });
+    if (upstream.ok) {
+      const json = await upstream.json();
+      return res.json(json);
+    }
+  } catch (_) {}
+  return res.json(readLocalApkVersion());
+});
+
 app.get(['/download-apk', '/MyGame.apk'], async (req, res) => {
   const localCandidates = [
     path.join(__dirname, 'MyGame.apk'),

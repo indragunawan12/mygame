@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -95,16 +96,22 @@ fun BoardCanvasView(
 
     val infinite = rememberInfiniteTransition(label = "pulse")
     val selectedPulse by infinite.animateFloat(
-        initialValue = 1.05f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
+        initialValue = 1.07f,
+        targetValue = 1.17f,
+        animationSpec = infiniteRepeatable(tween(360), RepeatMode.Reverse),
         label = "sel"
     )
     val hintPulse by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(750), RepeatMode.Reverse),
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
         label = "hint"
+    )
+    val armedPulse by infinite.animateFloat(
+        initialValue = 1.02f,
+        targetValue = 1.20f,
+        animationSpec = infiniteRepeatable(tween(210), RepeatMode.Reverse),
+        label = "armed"
     )
 
     var dragOrigin by remember { mutableStateOf<GridPos?>(null) }
@@ -124,6 +131,13 @@ fun BoardCanvasView(
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
     }
+    val monogramPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+            color = android.graphics.Color.WHITE
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+    }
 
     val borderColor = if (vm.activeBooster != null) Color(0xFFFACC15) else Color(0x26FFFFFF)
 
@@ -137,12 +151,12 @@ fun BoardCanvasView(
                 )
             )
             .border(1.5.dp, borderColor, RoundedCornerShape(18.dp))
-            .padding(6.dp)
+            .padding(5.dp)
     ) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(14.dp))
                 .pointerInput(vm.activeBooster, vm.isAnimating, vm.moves) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
@@ -215,7 +229,7 @@ fun BoardCanvasView(
             val shakeY = if (shakeP > 0f) cos(shakeP * 24f) * 3.5f * (1f - shakeP) else 0f
 
             withTransform({ translate(shakeX, shakeY) }) {
-                // 1. Sockets & Holes
+                // 1. Sockets & Holes (matching #boardSockets)
                 for (r in 0 until GameConstants.BOARD_SIZE) {
                     for (c in 0 until GameConstants.BOARD_SIZE) {
                         val cell = board[r][c]
@@ -248,6 +262,9 @@ fun BoardCanvasView(
                         }
                     }
                 }
+
+                // 1b. Hole Logos (matching renderHoleLogos() in game.js)
+                drawHoleLogos(board, cellPx, monogramPaint)
 
                 // Compute live drag partner preview
                 val dOrig = dragOrigin
@@ -291,15 +308,19 @@ fun BoardCanvasView(
                         var extraOx = 0f
                         var extraOy = 0f
                         var scaleFactor = 1f
+                        var rotDeg = 0f
 
                         if (partnerPos != null && partnerPos.r == r && partnerPos.c == c) {
                             val shift = -dragClampedPx * 0.55f
                             if (dragHoriz) extraOx = shift else extraOy = shift
-                            scaleFactor = 0.95f
+                            scaleFactor = 0.90f
                         }
 
                         if (cell.destroying) {
-                            scaleFactor *= 0.78f
+                            scaleFactor *= 0.72f
+                            rotDeg = -10f
+                        } else if (cell.special == SpecialType.WRAPPED_ARMED) {
+                            scaleFactor *= armedPulse
                         } else if (vm.selectedTile == GridPos(r, c) || vm.boosterSwapFirst == GridPos(r, c)) {
                             scaleFactor *= selectedPulse
                         }
@@ -322,16 +343,18 @@ fun BoardCanvasView(
                         val isSelected = vm.selectedTile == GridPos(r, c) || vm.boosterSwapFirst == GridPos(r, c)
                         val isHint = hp != null && (hp.first == GridPos(r, c) || hp.second == GridPos(r, c))
 
-                        drawCellTile(
-                            cell = cell,
-                            cx = cx,
-                            cy = cy,
-                            cellPx = cellPx,
-                            scale = scaleFactor,
-                            isSelected = isSelected,
-                            isHint = isHint,
-                            textPaint = textPaint
-                        )
+                        rotate(rotDeg, pivot = Offset(cx, cy)) {
+                            drawCellTile(
+                                cell = cell,
+                                cx = cx,
+                                cy = cy,
+                                cellPx = cellPx,
+                                scale = scaleFactor,
+                                isSelected = isSelected,
+                                isHint = isHint,
+                                textPaint = textPaint
+                            )
+                        }
                     }
                 }
 
@@ -344,14 +367,14 @@ fun BoardCanvasView(
                         cx = (c + 0.5f) * cellPx + ox,
                         cy = (r + 0.5f) * cellPx + oy,
                         cellPx = cellPx,
-                        scale = 1.09f,
+                        scale = 1.08f,
                         isSelected = true,
                         isHint = false,
                         textPaint = textPaint
                     )
                 }
 
-                // 3. Draw FX overlay on same hardware canvas
+                // 3. Draw FX overlay
                 val nowNanos = if (fxClockNanos > 0L) fxClockNanos else System.nanoTime()
                 for (fx in vm.fxList) {
                     val prog = ((nowNanos - fx.startNanos) / (fx.durationMs * 1_000_000f)).coerceIn(0f, 1f)
@@ -446,10 +469,320 @@ fun BoardCanvasView(
                             drawContext.canvas.nativeCanvas.drawText(fx.text, fxX, fxY, strokePaint)
                             drawContext.canvas.nativeCanvas.drawText(fx.text, fxX, fxY, textPaint)
                         }
+                        is FxFlyingCollect -> {
+                            val ease = 1f - (1f - prog).pow(2.5f)
+                            val endCol = 1.1f
+                            val endRow = -0.35f
+                            val curX = (fx.startCol + (endCol - fx.startCol) * ease) * cellPx
+                            val curY = (fx.startRow + (endRow - fx.startRow) * ease - sin(prog * Math.PI.toFloat()) * 0.45f) * cellPx
+                            val sc = if (prog < 0.45f) 1f + 0.14f * (prog / 0.45f) else 1.14f - 0.45f * ((prog - 0.45f) / 0.55f)
+                            val rad = cellPx * 0.36f * sc
+                            if (fx.obstacleType < 0) {
+                                drawObstacleShape(fx.obstacleType, 1, curX, curY, rad)
+                            } else if (fx.candyType >= 0) {
+                                drawCandyShape(fx.candyType, SpecialType.NONE, curX, curY, rad)
+                            }
+                        }
                         is FxConfettiPiece -> Unit
                     }
                 }
             }
+        }
+    }
+}
+
+private fun DrawScope.drawHoleLogos(
+    board: Array<Array<Cell>>,
+    cellPx: Float,
+    monogramPaint: Paint
+) {
+    val visited = HashSet<String>()
+    fun isHole(r: Int, c: Int): Boolean =
+        r in 0 until GameConstants.BOARD_SIZE && c in 0 until GameConstants.BOARD_SIZE && board[r][c].isHole
+
+    for (r in 0 until GameConstants.BOARD_SIZE) {
+        for (c in 0 until GameConstants.BOARD_SIZE) {
+            val key = "$r,$c"
+            if (!isHole(r, c) || !visited.add(key)) continue
+
+            if (isHole(r, c + 1) && isHole(r + 1, c) && isHole(r + 1, c + 1) &&
+                !visited.contains("$r,${c + 1}") && !visited.contains("${r + 1},$c") && !visited.contains("${r + 1},${c + 1}")
+            ) {
+                visited.add("$r,${c + 1}")
+                visited.add("${r + 1},$c")
+                visited.add("${r + 1},${c + 1}")
+
+                val left = c * cellPx + cellPx * 0.12f
+                val top = r * cellPx + cellPx * 0.12f
+                val boxSize = cellPx * 2f - cellPx * 0.24f
+                val cr = CornerRadius(cellPx * 0.26f, cellPx * 0.26f)
+                drawRoundRect(
+                    color = Color(0xCC0F172A),
+                    topLeft = Offset(left, top),
+                    size = Size(boxSize, boxSize),
+                    cornerRadius = cr
+                )
+                drawRoundRect(
+                    color = Color(0x40818CF8),
+                    topLeft = Offset(left, top),
+                    size = Size(boxSize, boxSize),
+                    cornerRadius = cr,
+                    style = Stroke(width = 1.6f)
+                )
+                drawAppGemLogo(
+                    cx = (c + 1f) * cellPx,
+                    cy = (r + 1f) * cellPx,
+                    logoSize = boxSize * 0.72f,
+                    alpha = 0.85f,
+                    monogramPaint = monogramPaint
+                )
+            } else {
+                drawAppGemLogo(
+                    cx = (c + 0.5f) * cellPx,
+                    cy = (r + 0.5f) * cellPx,
+                    logoSize = cellPx * 0.66f,
+                    alpha = 0.45f,
+                    monogramPaint = monogramPaint
+                )
+            }
+        }
+    }
+}
+
+fun DrawScope.drawAppGemLogo(
+    cx: Float,
+    cy: Float,
+    logoSize: Float,
+    alpha: Float = 1f,
+    monogramPaint: Paint? = null
+) {
+    val half = logoSize * 0.5f
+    val left = cx - half
+    val top = cy - half
+    val cr = CornerRadius(logoSize * 0.22f, logoSize * 0.22f)
+
+    // Background card matching icon.svg
+    drawRoundRect(
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFF1E1B4B), Color(0xFF311042), Color(0xFF09090B)),
+            start = Offset(left, top),
+            end = Offset(left + logoSize, top + logoSize)
+        ),
+        topLeft = Offset(left, top),
+        size = Size(logoSize, logoSize),
+        cornerRadius = cr,
+        alpha = alpha
+    )
+    drawRoundRect(
+        color = Color.White.copy(alpha = 0.14f * alpha),
+        topLeft = Offset(left + logoSize * 0.023f, top + logoSize * 0.023f),
+        size = Size(logoSize * 0.954f, logoSize * 0.954f),
+        cornerRadius = CornerRadius(logoSize * 0.20f, logoSize * 0.20f),
+        style = Stroke(width = max(1f, logoSize * 0.01f))
+    )
+
+    // 4 Corner glowing dots
+    drawCircle(Color(0xFF38BDF8).copy(alpha = 0.85f * alpha), logoSize * 0.043f, Offset(left + logoSize * 0.225f, top + logoSize * 0.244f))
+    drawCircle(Color(0xFF4ADE80).copy(alpha = 0.85f * alpha), logoSize * 0.035f, Offset(left + logoSize * 0.771f, top + logoSize * 0.225f))
+    drawCircle(Color(0xFFC084FC).copy(alpha = 0.85f * alpha), logoSize * 0.035f, Offset(left + logoSize * 0.205f, top + logoSize * 0.762f))
+    drawCircle(Color(0xFFFB7185).copy(alpha = 0.85f * alpha), logoSize * 0.047f, Offset(left + logoSize * 0.791f, top + logoSize * 0.752f))
+
+    // Soft glow behind gem
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x55FF5500).copy(alpha = 0.35f * alpha), Color.Transparent),
+            center = Offset(cx, cy),
+            radius = logoSize * 0.44f
+        ),
+        radius = logoSize * 0.44f,
+        center = Offset(cx, cy)
+    )
+
+    // Center crystal gem pentagon
+    fun pt(px: Float, py: Float) = Offset(left + logoSize * px, top + logoSize * py)
+    val gem = Path().apply {
+        moveTo(pt(0.50f, 0.172f).x, pt(0.50f, 0.172f).y)
+        lineTo(pt(0.797f, 0.420f).x, pt(0.797f, 0.420f).y)
+        lineTo(pt(0.680f, 0.797f).x, pt(0.680f, 0.797f).y)
+        lineTo(pt(0.320f, 0.797f).x, pt(0.320f, 0.797f).y)
+        lineTo(pt(0.203f, 0.420f).x, pt(0.203f, 0.420f).y)
+        close()
+    }
+    drawPath(
+        path = gem,
+        brush = Brush.linearGradient(
+            colors = listOf(Color(0xFFFF2A85), Color(0xFFFF7B00), Color(0xFFFFD000)),
+            start = Offset(left + logoSize * 0.2f, top + logoSize * 0.17f),
+            end = Offset(left + logoSize * 0.8f, top + logoSize * 0.8f)
+        ),
+        alpha = alpha
+    )
+    drawPath(
+        path = gem,
+        color = Color(0xFFFFF7ED).copy(alpha = alpha),
+        style = Stroke(width = max(1.2f, logoSize * 0.015f), join = StrokeJoin.Round)
+    )
+
+    // Inner diamond facet
+    val innerFacet = Path().apply {
+        moveTo(pt(0.50f, 0.172f).x, pt(0.50f, 0.172f).y)
+        lineTo(pt(0.648f, 0.420f).x, pt(0.648f, 0.420f).y)
+        lineTo(pt(0.50f, 0.615f).x, pt(0.50f, 0.615f).y)
+        lineTo(pt(0.352f, 0.420f).x, pt(0.352f, 0.420f).y)
+        close()
+    }
+    drawPath(innerFacet, Color.White.copy(alpha = 0.22f * alpha))
+
+    // Top-right shine facet
+    val rightShine = Path().apply {
+        moveTo(pt(0.50f, 0.172f).x, pt(0.50f, 0.172f).y)
+        lineTo(pt(0.797f, 0.420f).x, pt(0.797f, 0.420f).y)
+        lineTo(pt(0.648f, 0.420f).x, pt(0.648f, 0.420f).y)
+        close()
+    }
+    drawPath(
+        path = rightShine,
+        brush = Brush.verticalGradient(
+            colors = listOf(Color.White.copy(alpha = 0.75f * alpha), Color.Transparent),
+            startY = top + logoSize * 0.17f,
+            endY = top + logoSize * 0.42f
+        )
+    )
+
+    // Top-left facet
+    val leftShine = Path().apply {
+        moveTo(pt(0.50f, 0.172f).x, pt(0.50f, 0.172f).y)
+        lineTo(pt(0.203f, 0.420f).x, pt(0.203f, 0.420f).y)
+        lineTo(pt(0.352f, 0.420f).x, pt(0.352f, 0.420f).y)
+        close()
+    }
+    drawPath(leftShine, Color.White.copy(alpha = 0.35f * alpha))
+
+    // Center "M" Monogram
+    val paint = monogramPaint ?: Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    paint.textSize = logoSize * 0.24f
+    val aInt = (255 * alpha).toInt().coerceIn(0, 255)
+    paint.color = android.graphics.Color.argb((140 * alpha).toInt().coerceIn(0, 255), 0, 0, 0)
+    drawContext.canvas.nativeCanvas.drawText("M", cx, cy + logoSize * 0.088f, paint)
+    paint.color = android.graphics.Color.argb(aInt, 255, 255, 255)
+    drawContext.canvas.nativeCanvas.drawText("M", cx, cy + logoSize * 0.072f, paint)
+}
+
+fun DrawScope.drawBoosterIconShape(key: BoosterKey, cx: Float, cy: Float, boxSize: Float) {
+    val s = boxSize / 48f
+    fun x(v: Float) = cx + (v - 24f) * s
+    fun y(v: Float) = cy + (v - 24f) * s
+
+    when (key) {
+        BoosterKey.HAMMER -> {
+            rotate(-32f, pivot = Offset(cx, cy)) {
+                drawRoundRect(
+                    color = Color(0xFFB45309),
+                    topLeft = Offset(x(21f), y(18f)),
+                    size = Size(6f * s, 23f * s),
+                    cornerRadius = CornerRadius(3f * s, 3f * s)
+                )
+                drawRoundRect(
+                    color = Color(0xFFFDE68A),
+                    topLeft = Offset(x(21f), y(18f)),
+                    size = Size(6f * s, 23f * s),
+                    cornerRadius = CornerRadius(3f * s, 3f * s),
+                    style = Stroke(width = 1.6f * s)
+                )
+                drawRoundRect(
+                    brush = Brush.linearGradient(
+                        listOf(Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFCA8A04)),
+                        Offset(x(11f), y(9f)),
+                        Offset(x(37f), y(21f))
+                    ),
+                    topLeft = Offset(x(11f), y(9f)),
+                    size = Size(26f * s, 12f * s),
+                    cornerRadius = CornerRadius(4f * s, 4f * s)
+                )
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = Offset(x(11f), y(9f)),
+                    size = Size(26f * s, 12f * s),
+                    cornerRadius = CornerRadius(4f * s, 4f * s),
+                    style = Stroke(width = 1.8f * s)
+                )
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.55f),
+                    topLeft = Offset(x(14f), y(11f)),
+                    size = Size(20f * s, 3.5f * s),
+                    cornerRadius = CornerRadius(1.5f * s, 1.5f * s)
+                )
+            }
+            drawCircle(Color(0xFFFEF08A), radius = 2.5f * s, center = Offset(x(36f), y(11f)))
+        }
+        BoosterKey.GLOVE -> {
+            drawCircle(Color(0xFF0EA5E9).copy(alpha = 0.22f), radius = 18f * s, center = Offset(cx, cy))
+            drawCircle(Color(0xFF7DD3FC), radius = 18f * s, center = Offset(cx, cy), style = Stroke(width = 1.8f * s))
+            val topArrow = Path().apply {
+                moveTo(x(14f), y(19f))
+                lineTo(x(32f), y(19f))
+                moveTo(x(27f), y(14f))
+                lineTo(x(33f), y(19f))
+                lineTo(x(27f), y(24f))
+            }
+            drawPath(topArrow, Color(0xFFFEF08A), style = Stroke(width = 3f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val botArrow = Path().apply {
+                moveTo(x(34f), y(29f))
+                lineTo(x(16f), y(29f))
+                moveTo(x(21f), y(24f))
+                lineTo(x(15f), y(29f))
+                lineTo(x(21f), y(34f))
+            }
+            drawPath(botArrow, Color.White, style = Stroke(width = 3f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        BoosterKey.SHUFFLE -> {
+            drawCircle(Color(0xFF22C55E).copy(alpha = 0.22f), radius = 18f * s, center = Offset(cx, cy))
+            drawCircle(Color(0xFF86EFAC), radius = 18f * s, center = Offset(cx, cy), style = Stroke(width = 1.8f * s))
+            val p1 = Path().apply {
+                moveTo(x(13f), y(18f))
+                cubicTo(x(18f), y(18f), x(22f), y(29f), x(29f), y(29f))
+                lineTo(x(34f), y(29f))
+                moveTo(x(30f), y(25f))
+                lineTo(x(35f), y(29f))
+                lineTo(x(30f), y(33f))
+            }
+            drawPath(p1, Color(0xFF86EFAC), style = Stroke(width = 2.8f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            val p2 = Path().apply {
+                moveTo(x(13f), y(29f))
+                cubicTo(x(18f), y(29f), x(22f), y(18f), x(29f), y(18f))
+                lineTo(x(34f), y(18f))
+                moveTo(x(30f), y(14f))
+                lineTo(x(35f), y(18f))
+                lineTo(x(30f), y(22f))
+            }
+            drawPath(p2, Color.White, style = Stroke(width = 2.8f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+        BoosterKey.BOMB -> {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF581C87), Color(0xFF2E1065), Color(0xFF09090B)),
+                    center = Offset(cx - 4f * s, cy - 5f * s),
+                    radius = 22f * s
+                ),
+                radius = 17f * s,
+                center = Offset(cx, cy)
+            )
+            drawCircle(Color.White, radius = 17f * s, center = Offset(cx, cy), style = Stroke(width = 2f * s))
+            val dots = listOf(
+                Triple(24f, 12f, Color(0xFFFB7185)),
+                Triple(34f, 18f, Color(0xFFFACC15)),
+                Triple(34f, 30f, Color(0xFF4ADE80)),
+                Triple(24f, 36f, Color(0xFF38BDF8)),
+                Triple(14f, 30f, Color(0xFFC084FC)),
+                Triple(14f, 18f, Color(0xFFFB923C))
+            )
+            dots.forEach { (dx, dy, col) ->
+                drawCircle(col, radius = 2.8f * s, center = Offset(x(dx), y(dy)))
+            }
+            drawCircle(Color.White, radius = 4.5f * s, center = Offset(cx, cy))
         }
     }
 }
@@ -467,7 +800,11 @@ private fun DrawScope.drawCellTile(
     val tileRadius = cellPx * 0.40f * scale
     if (isSelected) {
         drawRoundRect(
-            color = Color(0x38FACC15),
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x40FACC15), Color.Transparent),
+                center = Offset(cx, cy),
+                radius = cellPx * 0.50f
+            ),
             topLeft = Offset(cx - cellPx * 0.45f, cy - cellPx * 0.45f),
             size = Size(cellPx * 0.90f, cellPx * 0.90f),
             cornerRadius = CornerRadius(cellPx * 0.2f, cellPx * 0.2f)
@@ -481,7 +818,7 @@ private fun DrawScope.drawCellTile(
         )
     } else if (isHint) {
         drawRoundRect(
-            color = Color(0xCC38BDF8),
+            color = Color(0xD938BDF8),
             topLeft = Offset(cx - cellPx * 0.44f, cy - cellPx * 0.44f),
             size = Size(cellPx * 0.88f, cellPx * 0.88f),
             cornerRadius = CornerRadius(cellPx * 0.2f, cellPx * 0.2f),
@@ -490,12 +827,12 @@ private fun DrawScope.drawCellTile(
     }
 
     if (cell.isObstacle) {
-        drawObstacleShape(cell.type, cell.hp, cx, cy, cellPx * 0.45f * scale)
+        drawObstacleShape(cell.type, cell.hp, cx, cy, cellPx * 0.46f * scale)
         if (cell.hp > 1) {
-            val bx = cx + cellPx * 0.25f
-            val by = cy + cellPx * 0.26f
+            val bx = cx + cellPx * 0.26f
+            val by = cy + cellPx * 0.27f
             drawRoundRect(
-                color = Color(0xE6020617),
+                color = Color(0xEB020617),
                 topLeft = Offset(bx - cellPx * 0.14f, by - cellPx * 0.12f),
                 size = Size(cellPx * 0.28f, cellPx * 0.24f),
                 cornerRadius = CornerRadius(6f, 6f)
@@ -517,7 +854,7 @@ private fun DrawScope.drawCellTile(
     if (cell.special != SpecialType.NONE && cell.special != SpecialType.WRAPPED_ARMED) {
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(Color(0x36FFFFFF), Color.Transparent),
+                colors = listOf(Color(0x2EFFFFFF), Color.Transparent),
                 center = Offset(cx, cy),
                 radius = tileRadius * 1.15f
             ),
@@ -530,82 +867,123 @@ private fun DrawScope.drawCellTile(
 }
 
 fun DrawScope.drawCandyShape(type: Int, special: SpecialType, cx: Float, cy: Float, r: Float) {
+    // Map normalized 0..64 SVG coordinates to canvas around (cx, cy) where radius r = ~25 SVG units
+    val s = r / 25.5f
+    fun x(v: Float) = cx + (v - 32f) * s
+    fun y(v: Float) = cy + (v - 32f) * s
+
     if (special == SpecialType.BOMB) {
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(Color(0xFF581C87), Color(0xFF2E1065), Color(0xFF09090B)),
-                center = Offset(cx - r * 0.2f, cy - r * 0.25f),
-                radius = r * 1.4f
+                center = Offset(x(24f), y(21f)),
+                radius = 34f * s
             ),
-            radius = r,
+            radius = 24f * s,
             center = Offset(cx, cy)
         )
-        drawCircle(Color.White, radius = r, center = Offset(cx, cy), style = Stroke(width = r * 0.09f))
-        val dots = listOf(
-            Color(0xFFFB7185), Color(0xFFFACC15), Color(0xFF4ADE80),
-            Color(0xFF38BDF8), Color(0xFFC084FC), Color(0xFFFB923C)
-        )
-        dots.forEachIndexed { idx, col ->
-            val ang = (idx * 60f - 90f) * Math.PI.toFloat() / 180f
-            drawCircle(
-                color = col,
-                radius = r * 0.16f,
-                center = Offset(cx + cos(ang) * r * 0.6f, cy + sin(ang) * r * 0.6f)
+        drawCircle(Color.White, radius = 24f * s, center = Offset(cx, cy), style = Stroke(width = 2.4f * s))
+        rotate(-22f, pivot = Offset(x(25f), y(18f))) {
+            drawOval(
+                brush = Brush.verticalGradient(
+                    listOf(Color.White.copy(alpha = 0.72f), Color.Transparent),
+                    startY = y(13f),
+                    endY = y(23f)
+                ),
+                topLeft = Offset(x(15f), y(13f)),
+                size = Size(20f * s, 10f * s)
             )
         }
-        drawCircle(Color.White, radius = r * 0.22f, center = Offset(cx, cy))
+        val dots = listOf(
+            Triple(32f, 14f, Color(0xFFFB7185)),
+            Triple(47f, 23f, Color(0xFFFACC15)),
+            Triple(47f, 41f, Color(0xFF4ADE80)),
+            Triple(32f, 50f, Color(0xFF38BDF8)),
+            Triple(17f, 41f, Color(0xFFC084FC)),
+            Triple(17f, 23f, Color(0xFFFB923C))
+        )
+        dots.forEach { (dx, dy, col) ->
+            drawCircle(col, radius = 4f * s, center = Offset(x(dx), y(dy)))
+        }
+        drawCircle(Color.White.copy(alpha = 0.92f), radius = 6f * s, center = Offset(cx, cy))
         return
     }
 
     if (special == SpecialType.WRAPPED_ARMED) {
-        val star = Path()
-        for (i in 0 until 16) {
-            val rad = if (i % 2 == 0) r * 1.05f else r * 0.56f
-            val a = i * (Math.PI.toFloat() / 8f)
-            val px = cx + cos(a) * rad
-            val py = cy + sin(a) * rad
-            if (i == 0) star.moveTo(px, py) else star.lineTo(px, py)
+        val pts = listOf(
+            32f to 3f, 40f to 18f, 57f to 12f, 47f to 27f, 61f to 36f, 45f to 42f, 52f to 58f, 36f to 48f,
+            27f to 61f, 23f to 45f, 6f to 49f, 17f to 35f, 4f to 25f, 20f to 21f, 15f to 6f, 28f to 16f
+        )
+        val star = Path().apply {
+            pts.forEachIndexed { idx, (px, py) ->
+                if (idx == 0) moveTo(x(px), y(py)) else lineTo(x(px), y(py))
+            }
+            close()
         }
-        star.close()
         drawPath(star, Color(0xFFF97316))
-        drawPath(star, Color(0xFFFEF08A), style = Stroke(width = r * 0.08f, join = StrokeJoin.Round))
-        drawCircle(Color(0xFFFEF08A), radius = r * 0.45f, center = Offset(cx, cy))
-        drawCircle(Color.White, radius = r * 0.22f, center = Offset(cx, cy))
+        drawPath(star, Color(0xFFFEF08A), style = Stroke(width = 2.4f * s, join = StrokeJoin.Round))
+        drawCircle(Color(0xFFFEF08A), radius = 13f * s, center = Offset(cx, cy))
+        drawCircle(Color.White, radius = 6f * s, center = Offset(cx, cy))
         return
     }
 
-    val (cLight, cMid, cDark, cStroke) = when (type) {
-        0 -> CandyPalette(Color(0xFFFF6B8B), Color(0xFFF43F5E), Color(0xFF9F1239), Color(0xFFFECDD3))
-        1 -> CandyPalette(Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFCA8A04), Color(0xFFFEF9C3))
-        2 -> CandyPalette(Color(0xFF86EFAC), Color(0xFF22C55E), Color(0xFF15803D), Color(0xFFDCFCE7))
-        3 -> CandyPalette(Color(0xFF7DD3FC), Color(0xFF0EA5E9), Color(0xFF1D4ED8), Color(0xFFE0F2FE))
-        4 -> CandyPalette(Color(0xFFE879F9), Color(0xFFA855F7), Color(0xFF6B21A8), Color(0xFFF3E8FF))
-        else -> CandyPalette(Color(0xFFFED7AA), Color(0xFFFB923C), Color(0xFFC2410C), Color(0xFFFFEDD5))
+    val pal = when (type) {
+        0 -> CandyPalette(Color(0xFFFF6B8B), Color(0xFFF43F5E), Color(0xFF9F1239), Color(0xFFFECDD3), Color(0xFFFB7185))
+        1 -> CandyPalette(Color(0xFFFEF08A), Color(0xFFFACC15), Color(0xFFCA8A04), Color(0xFFFEF9C3), Color(0xFFFACC15))
+        2 -> CandyPalette(Color(0xFF86EFAC), Color(0xFF22C55E), Color(0xFF15803D), Color(0xFFDCFCE7), Color(0xFF4ADE80))
+        3 -> CandyPalette(Color(0xFF7DD3FC), Color(0xFF0EA5E9), Color(0xFF1D4ED8), Color(0xFFE0F2FE), Color(0xFF38BDF8))
+        4 -> CandyPalette(Color(0xFFE879F9), Color(0xFFA855F7), Color(0xFF6B21A8), Color(0xFFF3E8FF), Color(0xFFC084FC))
+        else -> CandyPalette(Color(0xFFFED7AA), Color(0xFFFB923C), Color(0xFFC2410C), Color(0xFFFFEDD5), Color(0xFFFB923C))
     }
     val grad = Brush.linearGradient(
-        colors = listOf(cLight, cMid, cDark),
-        start = Offset(cx - r * 0.7f, cy - r * 0.8f),
-        end = Offset(cx + r * 0.7f, cy + r * 0.8f)
+        colors = listOf(pal.light, pal.mid, pal.dark),
+        start = Offset(x(10f), y(6f)),
+        end = Offset(x(54f), y(58f))
     )
 
     if (special == SpecialType.FISH) {
-        drawCircle(cMid.copy(alpha = 0.28f), radius = r, center = Offset(cx, cy))
-        drawCircle(cStroke, radius = r, center = Offset(cx, cy), style = Stroke(width = r * 0.08f))
+        drawCircle(pal.mid.copy(alpha = 0.28f), radius = 25f * s, center = Offset(cx, cy))
+        drawCircle(
+            color = pal.stroke,
+            radius = 25f * s,
+            center = Offset(cx, cy),
+            style = Stroke(
+                width = 2f * s,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f * s, 3f * s), 0f)
+            )
+        )
         rotate(-35f, pivot = Offset(cx, cy)) {
-            val rocket = Path().apply {
-                moveTo(cx, cy - r * 0.86f)
-                cubicTo(cx + r * 0.4f, cy - r * 0.35f, cx + r * 0.45f, cy + r * 0.2f, cx + r * 0.3f, cy + r * 0.62f)
-                lineTo(cx - r * 0.3f, cy + r * 0.62f)
-                cubicTo(cx - r * 0.45f, cy + r * 0.2f, cx - r * 0.4f, cy - r * 0.35f, cx, cy - r * 0.86f)
+            val leftWing = Path().apply {
+                moveTo(x(23f), y(36f))
+                lineTo(x(14f), y(48f))
+                lineTo(x(24f), y(45f))
                 close()
             }
-            drawPath(rocket, grad)
-            drawPath(rocket, Color.White, style = Stroke(width = r * 0.08f, join = StrokeJoin.Round))
-            drawCircle(Color.White.copy(alpha = 0.9f), radius = r * 0.19f, center = Offset(cx, cy - r * 0.15f))
+            val rightWing = Path().apply {
+                moveTo(x(41f), y(36f))
+                lineTo(x(50f), y(48f))
+                lineTo(x(40f), y(45f))
+                close()
+            }
+            drawPath(leftWing, pal.accent)
+            drawPath(leftWing, Color.White, style = Stroke(width = 1.6f * s, join = StrokeJoin.Round))
+            drawPath(rightWing, pal.accent)
+            drawPath(rightWing, Color.White, style = Stroke(width = 1.6f * s, join = StrokeJoin.Round))
+
+            val body = Path().apply {
+                moveTo(x(32f), y(9f))
+                cubicTo(x(42f), y(20f), x(44f), y(35f), x(40f), y(48f))
+                lineTo(x(24f), y(48f))
+                cubicTo(x(20f), y(35f), x(22f), y(20f), x(32f), y(9f))
+                close()
+            }
+            drawPath(body, grad)
+            drawPath(body, Color.White, style = Stroke(width = 2.2f * s, join = StrokeJoin.Round))
+            drawCircle(Color.White.copy(alpha = 0.9f), radius = 5f * s, center = Offset(x(32f), y(27f)))
             val flame = Path().apply {
-                moveTo(cx - r * 0.18f, cy + r * 0.66f)
-                lineTo(cx, cy + r * 0.95f)
-                lineTo(cx + r * 0.18f, cy + r * 0.66f)
+                moveTo(x(27f), y(49f))
+                lineTo(x(32f), y(58f))
+                lineTo(x(37f), y(49f))
                 close()
             }
             drawPath(flame, Color(0xFFFDE047))
@@ -616,202 +994,419 @@ fun DrawScope.drawCandyShape(type: Int, special: SpecialType, cx: Float, cy: Flo
     when (type) {
         0 -> { // Heart
             val heart = Path().apply {
-                moveTo(cx, cy + r * 0.92f)
-                cubicTo(cx - r * 0.6f, cy + r * 0.5f, cx - r * 1.0f, cy + r * 0.05f, cx - r * 1.0f, cy - r * 0.35f)
-                cubicTo(cx - r * 1.0f, cy - r * 0.72f, cx - r * 0.65f, cy - r * 0.95f, cx - r * 0.32f, cy - r * 0.95f)
-                cubicTo(cx - r * 0.12f, cy - r * 0.95f, cx - r * 0.03f, cy - r * 0.78f, cx, cy - r * 0.62f)
-                cubicTo(cx + r * 0.03f, cy - r * 0.78f, cx + r * 0.12f, cy - r * 0.95f, cx + r * 0.32f, cy - r * 0.95f)
-                cubicTo(cx + r * 0.65f, cy - r * 0.95f, cx + r * 1.0f, cy - r * 0.72f, cx + r * 1.0f, cy - r * 0.35f)
-                cubicTo(cx + r * 1.0f, cy + r * 0.05f, cx + r * 0.6f, cy + r * 0.5f, cx, cy + r * 0.92f)
+                moveTo(x(32f), y(56f))
+                cubicTo(x(18f), y(46f), x(8f), y(36f), x(8f), y(23f))
+                cubicTo(x(8f), y(14f), x(15f), y(8f), x(23f), y(8f))
+                cubicTo(x(28f), y(8f), x(30.5f), y(11f), x(32f), y(14f))
+                cubicTo(x(33.5f), y(11f), x(36f), y(8f), x(41f), y(8f))
+                cubicTo(x(49f), y(8f), x(56f), y(14f), x(56f), y(23f))
+                cubicTo(x(56f), y(36f), x(46f), y(46f), x(32f), y(56f))
                 close()
             }
             drawPath(heart, grad)
-            drawPath(heart, cStroke, style = Stroke(width = r * 0.09f, join = StrokeJoin.Round))
-            drawCircle(Color.White.copy(alpha = 0.45f), radius = r * 0.18f, center = Offset(cx - r * 0.42f, cy - r * 0.42f))
+            drawPath(heart, pal.stroke, style = Stroke(width = 2.2f * s, join = StrokeJoin.Round))
+            val shine = Path().apply {
+                moveTo(x(16f), y(20f))
+                cubicTo(x(16f), y(14f), x(21f), y(12f), x(26f), y(14f))
+                cubicTo(x(23f), y(16f), x(20f), y(20f), x(18f), y(26f))
+                cubicTo(x(16.5f), y(24f), x(16f), y(22f), x(16f), y(20f))
+                close()
+            }
+            drawPath(shine, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.82f), Color.Transparent), y(12f), y(26f)))
         }
         1 -> { // Hexagon
-            val hex = Path()
-            for (i in 0 until 6) {
-                val a = (i * 60f - 90f) * Math.PI.toFloat() / 180f
-                val px = cx + cos(a) * r * 0.95f
-                val py = cy + sin(a) * r * 0.95f
-                if (i == 0) hex.moveTo(px, py) else hex.lineTo(px, py)
+            val pts = listOf(32f to 6f, 54f to 19f, 54f to 45f, 32f to 58f, 10f to 45f, 10f to 19f)
+            val hex = Path().apply {
+                pts.forEachIndexed { i, (px, py) -> if (i == 0) moveTo(x(px), y(py)) else lineTo(x(px), y(py)) }
+                close()
             }
-            hex.close()
             drawPath(hex, grad)
-            drawPath(hex, cStroke, style = Stroke(width = r * 0.09f, join = StrokeJoin.Round))
+            drawPath(hex, pal.stroke, style = Stroke(width = 2.2f * s, join = StrokeJoin.Round))
+
+            val innerPts = listOf(32f to 12f, 48f to 22f, 48f to 42f, 32f to 52f, 16f to 42f, 16f to 22f)
+            val innerHex = Path().apply {
+                innerPts.forEachIndexed { i, (px, py) -> if (i == 0) moveTo(x(px), y(py)) else lineTo(x(px), y(py)) }
+                close()
+            }
+            drawPath(innerHex, Color.White.copy(alpha = 0.35f), style = Stroke(width = 1.5f * s))
+
+            val shine = Path().apply {
+                moveTo(x(32f), y(6f))
+                lineTo(x(54f), y(19f))
+                lineTo(x(42f), y(24f))
+                lineTo(x(22f), y(24f))
+                lineTo(x(10f), y(19f))
+                close()
+            }
+            drawPath(shine, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.82f), Color.Transparent), y(6f), y(24f)))
         }
         2 -> { // Emerald Cushion
-            val sz = r * 1.74f
             drawRoundRect(
                 brush = grad,
-                topLeft = Offset(cx - sz * 0.5f, cy - sz * 0.5f),
-                size = Size(sz, sz),
-                cornerRadius = CornerRadius(r * 0.48f, r * 0.48f)
+                topLeft = Offset(x(9f), y(9f)),
+                size = Size(46f * s, 46f * s),
+                cornerRadius = CornerRadius(14f * s, 14f * s)
             )
             drawRoundRect(
-                color = cStroke,
-                topLeft = Offset(cx - sz * 0.5f, cy - sz * 0.5f),
-                size = Size(sz, sz),
-                cornerRadius = CornerRadius(r * 0.48f, r * 0.48f),
-                style = Stroke(width = r * 0.09f)
+                color = pal.stroke,
+                topLeft = Offset(x(9f), y(9f)),
+                size = Size(46f * s, 46f * s),
+                cornerRadius = CornerRadius(14f * s, 14f * s),
+                style = Stroke(width = 2.2f * s)
             )
-            val inSz = sz * 0.68f
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.35f),
-                topLeft = Offset(cx - inSz * 0.5f, cy - inSz * 0.5f),
-                size = Size(inSz, inSz),
-                cornerRadius = CornerRadius(r * 0.28f, r * 0.28f),
-                style = Stroke(width = r * 0.06f)
+                color = Color.White.copy(alpha = 0.38f),
+                topLeft = Offset(x(16f), y(16f)),
+                size = Size(32f * s, 32f * s),
+                cornerRadius = CornerRadius(9f * s, 9f * s),
+                style = Stroke(width = 1.6f * s)
             )
+            val shine = Path().apply {
+                moveTo(x(15f), y(15f))
+                quadraticBezierTo(x(32f), y(11f), x(49f), y(15f))
+                lineTo(x(45f), y(25f))
+                quadraticBezierTo(x(32f), y(21f), x(19f), y(25f))
+                close()
+            }
+            drawPath(shine, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.82f), Color.Transparent), y(12f), y(25f)))
         }
         3 -> { // Sapphire Orb
-            drawCircle(grad, radius = r * 0.92f, center = Offset(cx, cy))
-            drawCircle(cStroke, radius = r * 0.92f, center = Offset(cx, cy), style = Stroke(width = r * 0.09f))
-            drawCircle(Color.White.copy(alpha = 0.52f), radius = r * 0.24f, center = Offset(cx - r * 0.28f, cy - r * 0.32f))
+            drawCircle(grad, radius = 23f * s, center = Offset(cx, cy))
+            drawCircle(pal.stroke, radius = 23f * s, center = Offset(cx, cy), style = Stroke(width = 2.2f * s))
+            rotate(-24f, pivot = Offset(x(26f), y(20f))) {
+                drawOval(
+                    brush = Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.82f), Color.Transparent), y(14f), y(26f)),
+                    topLeft = Offset(x(15f), y(14f)),
+                    size = Size(22f * s, 12f * s)
+                )
+            }
+            drawCircle(Color.White.copy(alpha = 0.35f), radius = 3.5f * s, center = Offset(x(43f), y(43f)))
         }
         4 -> { // Amethyst Diamond
             val dia = Path().apply {
-                moveTo(cx, cy - r * 0.95f)
-                lineTo(cx + r * 0.92f, cy - r * 0.16f)
-                lineTo(cx + r * 0.50f, cy + r * 0.92f)
-                lineTo(cx - r * 0.50f, cy + r * 0.92f)
-                lineTo(cx - r * 0.92f, cy - r * 0.16f)
+                moveTo(x(32f), y(5f))
+                lineTo(x(56f), y(26f))
+                lineTo(x(45f), y(56f))
+                lineTo(x(19f), y(56f))
+                lineTo(x(8f), y(26f))
                 close()
             }
             drawPath(dia, grad)
-            drawPath(dia, cStroke, style = Stroke(width = r * 0.09f, join = StrokeJoin.Round))
+            drawPath(dia, pal.stroke, style = Stroke(width = 2.2f * s, join = StrokeJoin.Round))
             val facet = Path().apply {
-                moveTo(cx, cy - r * 0.95f)
-                lineTo(cx + r * 0.42f, cy - r * 0.16f)
-                lineTo(cx, cy + r * 0.45f)
-                lineTo(cx - r * 0.42f, cy - r * 0.16f)
+                moveTo(x(32f), y(5f))
+                lineTo(x(44f), y(26f))
+                lineTo(x(32f), y(42f))
+                lineTo(x(20f), y(26f))
                 close()
             }
-            drawPath(facet, Color.White.copy(alpha = 0.24f))
+            drawPath(facet, Color.White.copy(alpha = 0.20f))
+            val rightShine = Path().apply {
+                moveTo(x(32f), y(5f))
+                lineTo(x(56f), y(26f))
+                lineTo(x(44f), y(26f))
+                close()
+            }
+            drawPath(rightShine, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.82f), Color.Transparent), y(5f), y(26f)))
+            val leftShine = Path().apply {
+                moveTo(x(32f), y(5f))
+                lineTo(x(8f), y(26f))
+                lineTo(x(20f), y(26f))
+                close()
+            }
+            drawPath(leftShine, Color.White.copy(alpha = 0.36f))
         }
         else -> { // Tangerine Star
-            val star = Path()
-            for (i in 0 until 10) {
-                val rad = if (i % 2 == 0) r * 0.96f else r * 0.44f
-                val a = (i * 36f - 90f) * Math.PI.toFloat() / 180f
-                val px = cx + cos(a) * rad
-                val py = cy + sin(a) * rad
-                if (i == 0) star.moveTo(px, py) else star.lineTo(px, py)
+            val pts = listOf(
+                32f to 6f, 39f to 20f, 55f to 22f, 43f to 33f, 46f to 49f,
+                32f to 41f, 18f to 49f, 21f to 33f, 9f to 22f, 25f to 20f
+            )
+            val star = Path().apply {
+                pts.forEachIndexed { i, (px, py) -> if (i == 0) moveTo(x(px), y(py)) else lineTo(x(px), y(py)) }
+                close()
             }
-            star.close()
             drawPath(star, grad)
-            drawPath(star, cStroke, style = Stroke(width = r * 0.09f, join = StrokeJoin.Round))
+            drawPath(star, pal.stroke, style = Stroke(width = 2.6f * s, join = StrokeJoin.Round))
+            drawCircle(Color.White.copy(alpha = 0.22f), radius = 9f * s, center = Offset(x(32f), y(29f)))
+            val shine = Path().apply {
+                moveTo(x(24f), y(21f))
+                lineTo(x(32f), y(10f))
+                lineTo(x(40f), y(21f))
+                close()
+            }
+            drawPath(shine, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.82f), Color.Transparent), y(10f), y(21f)))
         }
     }
 
-    // Special Overlays
+    // Special Overlays matching game.js
     when (special) {
         SpecialType.STRIPED_H -> {
-            for (dy in listOf(-r * 0.36f, 0f, r * 0.36f)) {
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.92f),
-                    topLeft = Offset(cx - r * 0.72f, cy + dy - r * 0.08f),
-                    size = Size(r * 1.44f, r * 0.16f),
-                    cornerRadius = CornerRadius(r * 0.08f, r * 0.08f)
-                )
-            }
+            drawRoundRect(Color.White.copy(alpha = 0.84f), Offset(x(10f), y(19f)), Size(44f * s, 5f * s), CornerRadius(2.5f * s, 2.5f * s))
+            drawRoundRect(Color.White.copy(alpha = 0.90f), Offset(x(8f), y(29.5f)), Size(48f * s, 5f * s), CornerRadius(2.5f * s, 2.5f * s))
+            drawRoundRect(Color.White.copy(alpha = 0.84f), Offset(x(10f), y(40f)), Size(44f * s, 5f * s), CornerRadius(2.5f * s, 2.5f * s))
+            val leftArr = Path().apply { moveTo(x(6f), y(32f)); lineTo(x(13f), y(26f)); lineTo(x(13f), y(38f)); close() }
+            val rightArr = Path().apply { moveTo(x(58f), y(32f)); lineTo(x(51f), y(26f)); lineTo(x(51f), y(38f)); close() }
+            drawPath(leftArr, Color(0xFF38BDF8))
+            drawPath(leftArr, Color.White, style = Stroke(width = 1f * s))
+            drawPath(rightArr, Color(0xFF38BDF8))
+            drawPath(rightArr, Color.White, style = Stroke(width = 1f * s))
         }
         SpecialType.STRIPED_V -> {
-            for (dx in listOf(-r * 0.36f, 0f, r * 0.36f)) {
-                drawRoundRect(
-                    color = Color.White.copy(alpha = 0.92f),
-                    topLeft = Offset(cx + dx - r * 0.08f, cy - r * 0.72f),
-                    size = Size(r * 0.16f, r * 1.44f),
-                    cornerRadius = CornerRadius(r * 0.08f, r * 0.08f)
-                )
-            }
+            drawRoundRect(Color.White.copy(alpha = 0.84f), Offset(x(19f), y(10f)), Size(5f * s, 44f * s), CornerRadius(2.5f * s, 2.5f * s))
+            drawRoundRect(Color.White.copy(alpha = 0.90f), Offset(x(29.5f), y(8f)), Size(5f * s, 48f * s), CornerRadius(2.5f * s, 2.5f * s))
+            drawRoundRect(Color.White.copy(alpha = 0.84f), Offset(x(40f), y(10f)), Size(5f * s, 44f * s), CornerRadius(2.5f * s, 2.5f * s))
+            val topArr = Path().apply { moveTo(x(32f), y(6f)); lineTo(x(26f), y(13f)); lineTo(x(38f), y(13f)); close() }
+            val botArr = Path().apply { moveTo(x(32f), y(58f)); lineTo(x(26f), y(51f)); lineTo(x(38f), y(51f)); close() }
+            drawPath(topArr, Color(0xFFFB7185))
+            drawPath(topArr, Color.White, style = Stroke(width = 1f * s))
+            drawPath(botArr, Color(0xFFFB7185))
+            drawPath(botArr, Color.White, style = Stroke(width = 1f * s))
         }
         SpecialType.WRAPPED -> {
             drawRoundRect(
-                color = Color(0x55FACC15),
-                topLeft = Offset(cx - r * 0.95f, cy - r * 0.95f),
-                size = Size(r * 1.9f, r * 1.9f),
-                cornerRadius = CornerRadius(r * 0.42f, r * 0.42f)
+                brush = Brush.linearGradient(
+                    listOf(Color(0x52FEF08A), Color(0x28F59E0B), Color(0x52FFFFFF)),
+                    Offset(x(6f), y(6f)),
+                    Offset(x(58f), y(58f))
+                ),
+                topLeft = Offset(x(6f), y(6f)),
+                size = Size(52f * s, 52f * s),
+                cornerRadius = CornerRadius(14f * s, 14f * s)
             )
             drawRoundRect(
                 color = Color(0xFFFDE047),
-                topLeft = Offset(cx - r * 0.95f, cy - r * 0.95f),
-                size = Size(r * 1.9f, r * 1.9f),
-                cornerRadius = CornerRadius(r * 0.42f, r * 0.42f),
-                style = Stroke(width = r * 0.11f)
+                topLeft = Offset(x(6f), y(6f)),
+                size = Size(52f * s, 52f * s),
+                cornerRadius = CornerRadius(14f * s, 14f * s),
+                style = Stroke(width = 2.6f * s)
             )
+            drawLine(Color.White, Offset(x(8f), y(16f)), Offset(x(16f), y(8f)), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(x(48f), y(8f)), Offset(x(56f), y(16f)), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(x(8f), y(48f)), Offset(x(16f), y(56f)), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+            drawLine(Color.White, Offset(x(48f), y(56f)), Offset(x(56f), y(48f)), strokeWidth = 2.6f * s, cap = StrokeCap.Round)
+            drawCircle(Color.White, radius = 2.5f * s, center = Offset(x(14f), y(14f)))
+            drawCircle(Color.White, radius = 2.5f * s, center = Offset(x(50f), y(50f)))
         }
         else -> Unit
     }
 }
 
 fun DrawScope.drawObstacleShape(type: Int, hp: Int, cx: Float, cy: Float, r: Float) {
-    val sz = r * 1.96f
-    val left = cx - sz * 0.5f
-    val top = cy - sz * 0.5f
-    val cr = CornerRadius(r * 0.28f, r * 0.28f)
+    val s = r / 30f
+    fun x(v: Float) = cx + (v - 32f) * s
+    fun y(v: Float) = cy + (v - 32f) * s
 
     when (type) {
-        -2 -> { // Ice
+        -2 -> { // Es / Es Kristal
             drawRoundRect(
-                brush = Brush.linearGradient(listOf(Color(0xFFE0F2FE), Color(0xFF7DD3FC), Color(0xFF0284C7)), Offset(left, top), Offset(left + sz, top + sz)),
-                topLeft = Offset(left, top),
-                size = Size(sz, sz),
-                cornerRadius = cr,
-                alpha = if (hp >= 2) 0.96f else 0.84f
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFFE0F2FE), Color(0xFF7DD3FC), Color(0xFF0284C7)),
+                    Offset(x(2f), y(2f)),
+                    Offset(x(62f), y(62f))
+                ),
+                topLeft = Offset(x(2f), y(2f)),
+                size = Size(60f * s, 60f * s),
+                cornerRadius = CornerRadius(9f * s, 9f * s),
+                alpha = if (hp >= 2) 0.96f else 0.82f
             )
-            drawRoundRect(Color(0xFF7DD3FC), Offset(left, top), Size(sz, sz), cr, style = Stroke(width = r * 0.09f))
-            // Snowflake cross
-            drawLine(Color.White, Offset(cx, cy - r * 0.45f), Offset(cx, cy + r * 0.45f), strokeWidth = r * 0.1f, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(cx - r * 0.4f, cy - r * 0.24f), Offset(cx + r * 0.4f, cy + r * 0.24f), strokeWidth = r * 0.1f, cap = StrokeCap.Round)
-            drawLine(Color.White, Offset(cx + r * 0.4f, cy - r * 0.24f), Offset(cx - r * 0.4f, cy + r * 0.24f), strokeWidth = r * 0.1f, cap = StrokeCap.Round)
-            if (hp == 1) {
-                drawLine(Color.White, Offset(left + sz * 0.2f, top + sz * 0.28f), Offset(cx, cy + sz * 0.1f), strokeWidth = r * 0.09f, cap = StrokeCap.Round)
+            drawRoundRect(
+                color = Color(0xFF7DD3FC),
+                topLeft = Offset(x(2f), y(2f)),
+                size = Size(60f * s, 60f * s),
+                cornerRadius = CornerRadius(9f * s, 9f * s),
+                style = Stroke(width = 2.2f * s)
+            )
+            // Frosted snow-cap wave
+            val snowCap = Path().apply {
+                moveTo(x(3f), y(16f))
+                quadraticBezierTo(x(13f), y(23f), x(22f), y(15f))
+                quadraticBezierTo(x(32f), y(22f), x(42f), y(14f))
+                quadraticBezierTo(x(52f), y(21f), x(61f), y(15f))
+                lineTo(x(61f), y(6f))
+                quadraticBezierTo(x(61f), y(3f), x(58f), y(3f))
+                lineTo(x(6f), y(3f))
+                quadraticBezierTo(x(3f), y(3f), x(3f), y(6f))
+                close()
+            }
+            drawPath(snowCap, Color(0xFFF0F9FF).copy(alpha = 0.92f))
+            // Snowflake cross + center orb
+            drawLine(Color.White.copy(alpha = 0.9f), Offset(x(32f), y(22f)), Offset(x(32f), y(50f)), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = 0.9f), Offset(x(20f), y(29f)), Offset(x(44f), y(43f)), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            drawLine(Color.White.copy(alpha = 0.9f), Offset(x(44f), y(29f)), Offset(x(20f), y(43f)), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            drawCircle(Color(0xFFBAE6FD), radius = 4.5f * s, center = Offset(x(32f), y(36f)))
+            drawCircle(Color.White, radius = 4.5f * s, center = Offset(x(32f), y(36f)), style = Stroke(width = 1.8f * s))
+
+            if (hp >= 2) {
+                drawRoundRect(
+                    color = Color(0xFFE0F2FE),
+                    topLeft = Offset(x(2f), y(2f)),
+                    size = Size(60f * s, 60f * s),
+                    cornerRadius = CornerRadius(9f * s, 9f * s),
+                    style = Stroke(width = 3.2f * s)
+                )
+                drawLine(Color(0xFFBAE6FD), Offset(x(2f), y(2f)), Offset(x(14f), y(14f)), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                drawLine(Color(0xFFBAE6FD), Offset(x(62f), y(2f)), Offset(x(50f), y(14f)), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                drawLine(Color(0xFFBAE6FD), Offset(x(2f), y(62f)), Offset(x(14f), y(50f)), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+                drawLine(Color(0xFFBAE6FD), Offset(x(62f), y(62f)), Offset(x(50f), y(50f)), strokeWidth = 2.4f * s, cap = StrokeCap.Round)
+            } else if (hp == 1) {
+                val crk1 = Path().apply {
+                    moveTo(x(10f), y(18f)); lineTo(x(24f), y(31f)); lineTo(x(18f), y(45f)); lineTo(x(30f), y(58f))
+                }
+                val crk2 = Path().apply {
+                    moveTo(x(52f), y(20f)); lineTo(x(38f), y(35f)); lineTo(x(49f), y(52f))
+                }
+                drawPath(crk1, Color.White, style = Stroke(width = 2.6f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(crk2, Color.White, style = Stroke(width = 2.6f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
             }
         }
-        -3 -> { // Honey / Jelly
+        -3 -> { // Madu / Sarang Madu
             drawRoundRect(
-                brush = Brush.linearGradient(listOf(Color(0xFFFEF08A), Color(0xFFFBBF24), Color(0xFFB45309)), Offset(left, top), Offset(left + sz, top + sz)),
-                topLeft = Offset(left, top),
-                size = Size(sz, sz),
-                cornerRadius = cr,
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFFFEF08A), Color(0xFFFBBF24), Color(0xFFB45309)),
+                    Offset(x(2f), y(2f)),
+                    Offset(x(62f), y(62f))
+                ),
+                topLeft = Offset(x(2f), y(2f)),
+                size = Size(60f * s, 60f * s),
+                cornerRadius = CornerRadius(9f * s, 9f * s),
                 alpha = if (hp >= 2) 0.96f else 0.86f
             )
-            drawRoundRect(Color(0xFFFBBF24), Offset(left, top), Size(sz, sz), cr, style = Stroke(width = r * 0.09f))
-            drawCircle(Color(0x4878350F), radius = r * 0.28f, center = Offset(cx - r * 0.28f, cy + r * 0.15f))
-            drawCircle(Color(0x4878350F), radius = r * 0.28f, center = Offset(cx + r * 0.28f, cy + r * 0.15f))
-            drawRoundRect(Color(0xE8FEF08A), Offset(left + 2f, top + 2f), Size(sz - 4f, sz * 0.28f), CornerRadius(r * 0.2f, r * 0.2f))
-        }
-        -4 -> { // Wood Crate
             drawRoundRect(
-                brush = Brush.linearGradient(listOf(Color(0xFFD97706), Color(0xFF92400E), Color(0xFF451A03)), Offset(left, top), Offset(left + sz, top + sz)),
-                topLeft = Offset(left, top),
-                size = Size(sz, sz),
-                cornerRadius = CornerRadius(r * 0.18f, r * 0.18f)
+                color = Color(0xFFFBBF24),
+                topLeft = Offset(x(2f), y(2f)),
+                size = Size(60f * s, 60f * s),
+                cornerRadius = CornerRadius(9f * s, 9f * s),
+                style = Stroke(width = 2.2f * s)
             )
-            drawRoundRect(Color(0xFF451A03), Offset(left, top), Size(sz, sz), CornerRadius(r * 0.18f, r * 0.18f), style = Stroke(width = r * 0.1f))
-            drawLine(Color(0xFF78350F), Offset(left + sz * 0.18f, top + sz * 0.18f), Offset(left + sz * 0.82f, top + sz * 0.82f), strokeWidth = r * 0.2f, cap = StrokeCap.Round)
-            drawLine(Color(0xFFB45309), Offset(left + sz * 0.82f, top + sz * 0.18f), Offset(left + sz * 0.18f, top + sz * 0.82f), strokeWidth = r * 0.18f, cap = StrokeCap.Round)
-            if (hp == 1) {
-                drawLine(Color(0xFFFEF3C7), Offset(left + sz * 0.2f, top + sz * 0.3f), Offset(left + sz * 0.78f, top + sz * 0.72f), strokeWidth = r * 0.1f, cap = StrokeCap.Round)
+            val combs = listOf(
+                listOf(22f to 26f, 29f to 30f, 29f to 38f, 22f to 42f, 15f to 38f, 15f to 30f),
+                listOf(42f to 26f, 49f to 30f, 49f to 38f, 42f to 42f, 35f to 38f, 35f to 30f),
+                listOf(32f to 39f, 39f to 43f, 39f to 51f, 32f to 55f, 25f to 51f, 25f to 43f)
+            )
+            combs.forEach { pts ->
+                val p = Path().apply {
+                    pts.forEachIndexed { idx, (px, py) -> if (idx == 0) moveTo(x(px), y(py)) else lineTo(x(px), y(py)) }
+                    close()
+                }
+                drawPath(p, Color(0x4778350F))
+                drawPath(p, Color(0xFFFEF08A), style = Stroke(width = 1.6f * s, join = StrokeJoin.Round))
+            }
+            val drip = Path().apply {
+                moveTo(x(3f), y(16f))
+                cubicTo(x(8f), y(28f), x(15f), y(28f), x(19f), y(18f))
+                cubicTo(x(23f), y(11f), x(27f), y(29f), x(33f), y(29f))
+                cubicTo(x(39f), y(29f), x(42f), y(13f), x(47f), y(21f))
+                cubicTo(x(51f), y(28f), x(57f), y(25f), x(61f), y(16f))
+                lineTo(x(61f), y(6f))
+                quadraticBezierTo(x(61f), y(3f), x(58f), y(3f))
+                lineTo(x(6f), y(3f))
+                quadraticBezierTo(x(3f), y(3f), x(3f), y(6f))
+                close()
+            }
+            drawPath(drip, Color(0xFFFEF08A).copy(alpha = 0.94f))
+            drawCircle(Color.White.copy(alpha = 0.7f), radius = 2.2f * s, center = Offset(x(15f), y(12f)))
+            drawCircle(Color.White.copy(alpha = 0.6f), radius = 2.5f * s, center = Offset(x(38f), y(11f)))
+            if (hp >= 2) {
+                drawRoundRect(
+                    color = Color(0xFF78350F),
+                    topLeft = Offset(x(2f), y(2f)),
+                    size = Size(60f * s, 60f * s),
+                    cornerRadius = CornerRadius(9f * s, 9f * s),
+                    style = Stroke(width = 3.2f * s)
+                )
+                drawRoundRect(
+                    color = Color(0xFFFEF08A),
+                    topLeft = Offset(x(4.5f), y(4.5f)),
+                    size = Size(55f * s, 55f * s),
+                    cornerRadius = CornerRadius(7f * s, 7f * s),
+                    style = Stroke(width = 1.6f * s)
+                )
             }
         }
-        else -> { // Obsidian Stone (-5)
+        -4 -> { // Peti Kayu
             drawRoundRect(
-                brush = Brush.linearGradient(listOf(Color(0xFF94A3B8), Color(0xFF475569), Color(0xFF1E293B)), Offset(left, top), Offset(left + sz, top + sz)),
-                topLeft = Offset(left, top),
-                size = Size(sz, sz),
-                cornerRadius = CornerRadius(r * 0.22f, r * 0.22f)
+                brush = Brush.linearGradient(
+                    listOf(Color(0xFFD97706), Color(0xFF92400E), Color(0xFF451A03)),
+                    Offset(x(2f), y(2f)),
+                    Offset(x(62f), y(62f))
+                ),
+                topLeft = Offset(x(2f), y(2f)),
+                size = Size(60f * s, 60f * s),
+                cornerRadius = CornerRadius(6f * s, 6f * s)
             )
-            drawRect(Color(0xD9334155), Offset(left + 2f, cy - r * 0.16f), Size(sz - 4f, r * 0.32f))
-            drawRoundRect(Color(0xFF334155), Offset(left, top), Size(sz, sz), CornerRadius(r * 0.22f, r * 0.22f), style = Stroke(width = r * 0.11f))
+            drawRoundRect(
+                color = Color(0xFF451A03),
+                topLeft = Offset(x(2f), y(2f)),
+                size = Size(60f * s, 60f * s),
+                cornerRadius = CornerRadius(6f * s, 6f * s),
+                style = Stroke(width = 2.4f * s)
+            )
+            drawLine(Color(0xFF451A03), Offset(x(4f), y(22f)), Offset(x(60f), y(22f)), strokeWidth = 2f * s)
+            drawLine(Color(0xFF451A03), Offset(x(4f), y(42f)), Offset(x(60f), y(42f)), strokeWidth = 2f * s)
+            drawRoundRect(
+                color = Color(0xFF78350F),
+                topLeft = Offset(x(9f), y(9f)),
+                size = Size(46f * s, 46f * s),
+                cornerRadius = CornerRadius(3f * s, 3f * s),
+                style = Stroke(width = 4.5f * s)
+            )
+            drawLine(Color(0xFF92400E), Offset(x(11f), y(11f)), Offset(x(53f), y(53f)), strokeWidth = 6.5f * s, cap = StrokeCap.Round)
+            drawLine(Color(0xFFB45309), Offset(x(53f), y(11f)), Offset(x(11f), y(53f)), strokeWidth = 5.5f * s, cap = StrokeCap.Round)
+            val corners = listOf(2f to 2f, 51f to 2f, 2f to 51f, 51f to 51f)
+            corners.forEach { (bx, by) ->
+                drawRoundRect(Color(0xFF475569), Offset(x(bx), y(by)), Size(11f * s, 11f * s), CornerRadius(2f * s, 2f * s))
+                drawRoundRect(Color(0xFFCBD5E1), Offset(x(bx), y(by)), Size(11f * s, 11f * s), CornerRadius(2f * s, 2f * s), style = Stroke(width = 1.2f * s))
+                drawCircle(Color(0xFFE2E8F0), radius = 1.6f * s, center = Offset(x(bx + 5.5f), y(by + 5.5f)))
+            }
+            if (hp == 1) {
+                val crk = Path().apply { moveTo(x(12f), y(16f)); lineTo(x(33f), y(32f)); lineTo(x(22f), y(46f)); lineTo(x(52f), y(54f)) }
+                drawPath(crk, Color(0xFFFEF3C7), style = Stroke(width = 2.8f * s, cap = StrokeCap.Round))
+            }
+        }
+        else -> { // -5 Batu Obsidian
+            val outerPts = listOf(8f to 2f, 56f to 2f, 62f to 8f, 62f to 56f, 56f to 62f, 8f to 62f, 2f to 56f, 2f to 8f)
+            val outer = Path().apply {
+                outerPts.forEachIndexed { idx, (px, py) -> if (idx == 0) moveTo(x(px), y(py)) else lineTo(x(px), y(py)) }
+                close()
+            }
+            drawPath(
+                outer,
+                Brush.linearGradient(listOf(Color(0xFF94A3B8), Color(0xFF475569), Color(0xFF1E293B)), Offset(x(2f), y(2f)), Offset(x(62f), y(62f)))
+            )
+            drawPath(outer, Color(0xFF334155), style = Stroke(width = 2.6f * s, join = StrokeJoin.Round))
+
+            val innerPts = listOf(14f to 10f, 50f to 10f, 54f to 16f, 54f to 48f, 50f to 54f, 14f to 54f, 10f to 48f, 10f to 16f)
+            val inner = Path().apply {
+                innerPts.forEachIndexed { idx, (px, py) -> if (idx == 0) moveTo(x(px), y(py)) else lineTo(x(px), y(py)) }
+                close()
+            }
+            drawPath(inner, Color(0xFF1E293B).copy(alpha = 0.55f))
+            drawPath(inner, Color(0xFF64748B), style = Stroke(width = 1.6f * s))
+
+            drawRect(Color(0xFF334155).copy(alpha = 0.85f), Offset(x(2f), y(27f)), Size(60f * s, 10f * s))
+            drawRect(Color(0xFF94A3B8), Offset(x(2f), y(27f)), Size(60f * s, 10f * s), style = Stroke(width = 1.2f * s))
+            drawCircle(Color(0xFFCBD5E1), radius = 2.2f * s, center = Offset(x(9f), y(32f)))
+            drawCircle(Color(0xFFCBD5E1), radius = 2.2f * s, center = Offset(x(55f), y(32f)))
+
             if (hp <= 2) {
-                drawLine(Color(0xFFF59E0B), Offset(left + sz * 0.2f, top + sz * 0.2f), Offset(cx, cy), strokeWidth = r * 0.11f, cap = StrokeCap.Round)
-                drawLine(Color(0xFFF59E0B), Offset(cx, cy), Offset(left + sz * 0.8f, top + sz * 0.75f), strokeWidth = r * 0.11f, cap = StrokeCap.Round)
+                val f1 = Path().apply { moveTo(x(12f), y(12f)); lineTo(x(31f), y(30f)); lineTo(x(20f), y(48f)) }
+                val f2 = Path().apply { moveTo(x(50f), y(14f)); lineTo(x(31f), y(30f)); lineTo(x(52f), y(50f)) }
+                val w = (if (hp == 1) 3f else 2f) * s
+                drawPath(f1, Color(0xFFF59E0B), style = Stroke(width = w, cap = StrokeCap.Round))
+                drawPath(f2, Color(0xFFF59E0B), style = Stroke(width = w, cap = StrokeCap.Round))
+            }
+            if (hp == 1) {
+                val ex = Path().apply { moveTo(x(8f), y(34f)); lineTo(x(31f), y(30f)); lineTo(x(34f), y(58f)) }
+                drawPath(ex, Color(0xFFFEF08A), style = Stroke(width = 2.6f * s, cap = StrokeCap.Round))
             }
         }
     }
 }
 
-private data class CandyPalette(val light: Color, val mid: Color, val dark: Color, val stroke: Color)
+private data class CandyPalette(
+    val light: Color,
+    val mid: Color,
+    val dark: Color,
+    val stroke: Color,
+    val accent: Color
+)

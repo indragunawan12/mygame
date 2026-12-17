@@ -10,9 +10,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -110,6 +113,15 @@ data class FxConfettiPiece(
     override val durationMs: Long = 1550L
 ) : FxSprite
 
+data class FxFlyingCollect(
+    val startRow: Float,
+    val startCol: Float,
+    val candyType: Int, // >= 0 for candy, -1 if obstacle
+    val obstacleType: Int, // -2..-5 if obstacle, 0 otherwise
+    override val startNanos: Long,
+    override val durationMs: Long = 380L
+) : FxSprite
+
 enum class MotionKind {
     NONE, SWAP, GRAVITY, SHUFFLE
 }
@@ -203,6 +215,19 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
     var leaderboardUpdatedAtMs by mutableStateOf(0L)
     var chestStatusOverride by mutableStateOf<String?>(null)
 
+    var updateInfo by mutableStateOf<AppUpdateInfo?>(null)
+    var showUpdateModal by mutableStateOf(false)
+    var updateChecking by mutableStateOf(false)
+    var updateDownloading by mutableStateOf(false)
+    var updateProgressPercent by mutableStateOf(0)
+    var updateDownloadedBytes by mutableLongStateOf(0L)
+    var updateTotalBytes by mutableLongStateOf(0L)
+    var downloadedApkFile by mutableStateOf<File?>(null)
+    var updateStatusMessage by mutableStateOf<String?>(null)
+    var needsInstallPermission by mutableStateOf(false)
+    var hudPopEpoch by mutableLongStateOf(0L)
+        private set
+
     var lifeTimerNowMs by mutableLongStateOf(System.currentTimeMillis())
         private set
 
@@ -236,6 +261,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
         levelConfig = LevelsRepository.getLevelConfig(currentLevel)
         updateSyncLabel()
         pullFromCloud(force = true)
+        checkForAppUpdate(manual = false)
 
         viewModelScope.launch {
             while (true) {
@@ -246,6 +272,135 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         }
+    }
+
+    // ==========================================
+    // IN-APP UPDATE CHECKER, NOTIFICATION & APK DOWNLOADER
+    // ==========================================
+    private var downloadJob: Job? = null
+    private var pendingInstallCallback: ((File) -> Unit)? = null
+
+    fun checkForAppUpdate(manual: Boolean = false) {
+        if (updateChecking) return
+        updateChecking = true
+        if (manual) updateStatusMessage = "Memeriksa pembaruan..."
+        viewModelScope.launch {
+            val res = AppUpdater.checkForUpdate()
+            updateChecking = false
+            when (res) {
+                is UpdateCheckResult.Available -> {
+                    val alreadyHasFile = downloadedApkFile?.exists() == true
+                    if (!alreadyHasFile) downloadedApkFile = null
+                    updateInfo = res.info
+                    updateStatusMessage = "Versi terbaru v${res.info.versionName} tersedia!"
+                    AppUpdater.postUpdateNotification(getApplication(), res.info)
+                    if (manual || !isInGame) {
+                        showUpdateModal = true
+                    }
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    updateInfo = null
+                    if (manual) {
+                        updateStatusMessage = "Aplikasi sudah versi terbaru (v${res.currentVersionName})."
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    if (manual) {
+                        updateStatusMessage = res.message
+                    }
+                }
+            }
+        }
+    }
+
+    fun openUpdateModalFromNotification() {
+        showUpdateModal = true
+        if (updateInfo == null) {
+            checkForAppUpdate(manual = true)
+        }
+    }
+
+    fun onNotificationPermissionGranted() {
+        updateInfo?.let { info ->
+            AppUpdater.postUpdateNotification(getApplication(), info)
+        }
+    }
+
+    fun startUpdateDownload(
+        onNeedInstallPermission: () -> Unit,
+        onLaunchInstaller: (File) -> Unit
+    ) {
+        val info = updateInfo ?: return
+        val existing = downloadedApkFile
+        if (existing != null && existing.exists()) {
+            installDownloadedApk(existing, onNeedInstallPermission, onLaunchInstaller)
+            return
+        }
+        if (updateDownloading) return
+
+        updateDownloading = true
+        updateProgressPercent = 0
+        updateDownloadedBytes = 0L
+        updateTotalBytes = 0L
+        needsInstallPermission = false
+        updateStatusMessage = "Mengunduh MyGame v${info.versionName}..."
+        pendingInstallCallback = onLaunchInstaller
+
+        downloadJob?.cancel()
+        downloadJob = viewModelScope.launch {
+            val result = AppUpdater.downloadApk(getApplication(), info.apkUrl) { dl, total, pct ->
+                updateDownloadedBytes = dl
+                updateTotalBytes = total
+                updateProgressPercent = pct
+            }
+            updateDownloading = false
+            result.onSuccess { file ->
+                downloadedApkFile = file
+                updateProgressPercent = 100
+                updateStatusMessage = "Unduhan selesai! Siap dipasang."
+                installDownloadedApk(file, onNeedInstallPermission, onLaunchInstaller)
+            }.onFailure { err ->
+                updateStatusMessage = err.message ?: "Gagal mengunduh update."
+            }
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        updateDownloading = false
+        updateStatusMessage = "Unduhan dibatalkan."
+    }
+
+    fun installDownloadedApk(
+        file: File,
+        onNeedInstallPermission: () -> Unit,
+        onLaunchInstaller: (File) -> Unit
+    ) {
+        val ctx = getApplication<Application>()
+        pendingInstallCallback = onLaunchInstaller
+        if (!AppUpdater.canInstallPackages(ctx)) {
+            needsInstallPermission = true
+            updateStatusMessage = "Izinkan \"Pasang aplikasi tidak dikenal\" untuk MyGame agar update bisa dipasang."
+            onNeedInstallPermission()
+            return
+        }
+        needsInstallPermission = false
+        updateStatusMessage = "Membuka pemasang aplikasi..."
+        onLaunchInstaller(file)
+    }
+
+    fun onReturnedFromInstallPermissionSettings() {
+        val ctx = getApplication<Application>()
+        val file = downloadedApkFile
+        if (AppUpdater.canInstallPackages(ctx) && file != null && file.exists()) {
+            needsInstallPermission = false
+            pendingInstallCallback?.invoke(file)
+        }
+    }
+
+    fun onInstallerLaunchFailed() {
+        updateStatusMessage = "Gagal membuka pemasang APK. Coba izinkan pemasangan dari sumber ini di Pengaturan."
     }
 
     private fun allocUid(): Long = nextUid++
@@ -1389,6 +1544,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                 } else {
                     grid[pos.r][pos.c] = cell.copy(hp = 0, destroying = true, special = SpecialType.NONE)
                     score += ptsObs
+                    spawnFlyingCollect(pos.r.toFloat(), pos.c.toFloat(), candyType = -1, obstacleType = cell.type)
                 }
                 continue
             }
@@ -1397,6 +1553,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             val color = particlePalette.getOrElse(cell.type) { Color.White }
             if (levelConfig.type == "collect" && cell.type == levelConfig.targetCandy) {
                 collectedCount++
+                spawnFlyingCollect(pos.r.toFloat(), pos.c.toFloat(), candyType = cell.type, obstacleType = 0)
             }
             if (anchor == null) anchor = pos to color
             spawnParticles(pos.r.toFloat(), pos.c.toFloat(), color, null, 5)
@@ -1917,6 +2074,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                         } else {
                             g[r][c] = cell.copy(hp = 0, destroying = true)
                             score += pts
+                            spawnFlyingCollect(r.toFloat(), c.toFloat(), candyType = -1, obstacleType = cell.type)
                             syncObstacleCountsFromBoard(g)
                             publishBoard(g, MotionKind.NONE)
                             delay(215L)
@@ -2246,6 +2404,21 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
 
     private fun flyRocketToTarget(r1: Int, c1: Int, r2: Int, c2: Int) {
         fxList.add(FxRocket(c1 + 0.5f, r1 + 0.5f, c2 + 0.5f, r2 + 0.5f, Color(0xFF34D399), System.nanoTime()))
+    }
+
+    private fun spawnFlyingCollect(r: Float, c: Float, candyType: Int, obstacleType: Int) {
+        val activeCount = fxList.count { it is FxFlyingCollect }
+        if (activeCount >= 5) return
+        fxList.add(
+            FxFlyingCollect(
+                startRow = r + 0.5f,
+                startCol = c + 0.5f,
+                candyType = candyType,
+                obstacleType = obstacleType,
+                startNanos = System.nanoTime()
+            )
+        )
+        hudPopEpoch++
     }
 
     private fun spawnConfetti() {
