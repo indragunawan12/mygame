@@ -18,8 +18,8 @@ function getConfiguredApkUrl() {
 }
 
 function readLocalApkVersion() {
-  let versionCode = 4;
-  let versionName = '1.0.3';
+  let versionCode = 5;
+  let versionName = '1.0.4';
   try {
     const gradle = fs.readFileSync(path.join(__dirname, 'android', 'app', 'build.gradle.kts'), 'utf8');
     const vc = gradle.match(/versionCode\s*=\s*(\d+)/);

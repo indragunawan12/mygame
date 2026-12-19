@@ -1645,8 +1645,53 @@ function calculateDynamicMoves(lvl, cfg) {
   return Math.max(22, Math.min(45, computed));
 }
 
+function getLevelScoreMultiplier(lvl = currentLevel) {
+  return 1 + Math.max(0, lvl - 1) * 0.15;
+}
+
+function getTileClearPoints(special, combo, hasSpecialBlast, lvl = currentLevel) {
+  const mult = getLevelScoreMultiplier(lvl);
+  let base = hasSpecialBlast ? 60 : 35;
+  if (special === "striped_h" || special === "striped_v") base = 220;
+  else if (special === "fish") base = 240;
+  else if (special === "wrapped") base = 180;
+  else if (special === "wrapped_armed") base = 260;
+  else if (special === "bomb") base = 500;
+  return Math.round(base * combo * mult);
+}
+
+function getSpecialSpawnBonus(special, combo, lvl = currentLevel) {
+  const mult = getLevelScoreMultiplier(lvl);
+  let base = 0;
+  if (special === "striped_h" || special === "striped_v") base = 120;
+  else if (special === "fish") base = 150;
+  else if (special === "wrapped") base = 200;
+  else if (special === "bomb") base = 350;
+  return Math.round(base * combo * mult);
+}
+
+function getSpecialComboBonus(basePoints, lvl = currentLevel) {
+  return Math.round(basePoints * getLevelScoreMultiplier(lvl));
+}
+
+function getObstacleHitPoints(basePoints = 25, lvl = currentLevel) {
+  return Math.round(basePoints * getLevelScoreMultiplier(lvl));
+}
+
+function getObstacleDestroyPoints(basePoints, lvl = currentLevel) {
+  return Math.round(basePoints * getLevelScoreMultiplier(lvl));
+}
+
+function getMoveBonusPoints(lvl = currentLevel) {
+  return Math.round((60 * getLevelScoreMultiplier(lvl)) / 5) * 5;
+}
+
+function getDefaultTargetScore(lvl) {
+  return Math.round(((1000 + (lvl - 1) * 320) * (1 + Math.max(0, lvl - 1) * 0.08)) / 50) * 50;
+}
+
 function getStarThresholds(lvl, cfg) {
-  const base = cfg?.targetScore || (800 + (lvl - 1) * 260);
+  const base = cfg?.targetScore || getDefaultTargetScore(lvl);
   return [
     Math.round(base * 0.55),
     Math.round(base * 0.95),
@@ -2711,11 +2756,13 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
   if (!spA && !spB) return false;
 
   let toDestroy = new Set();
+  let comboBonusPts = 0;
   const addCoord = (r, c) => {
     if (isValidCell(r, c)) toDestroy.add(`${r},${c}`);
   };
 
   if (spA === "bomb" && spB === "bomb") {
+    comboBonusPts = getSpecialComboBonus(1800);
     showCombo("MEGA NOVA! 🌈");
     playColorBombSound();
     playExplosionSound();
@@ -2730,6 +2777,7 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
     const targetColor = otherCell.type;
     const inheritedSpecial = otherCell.special;
 
+    comboBonusPts = getSpecialComboBonus(inheritedSpecial ? 1200 : 650);
     addCoord(bombCell.r, bombCell.c);
     showCombo(inheritedSpecial ? "SUPER COLOR COMBO! ✨" : "COLOR BOMB! 🌈");
     playColorBombSound();
@@ -2765,6 +2813,7 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
     addCoord(r2, c2);
 
     if (spA.startsWith("striped") && spB.startsWith("striped")) {
+      comboBonusPts = getSpecialComboBonus(550);
       showCombo("CROSS LASER! ⚡");
       playLaserSound();
       spawnShockwave(r2, c2, "#38bdf8", 2.0);
@@ -2775,6 +2824,7 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
         addCoord(i, c2);
       }
     } else if ((spA.startsWith("striped") && spB === "wrapped") || (spA === "wrapped" && spB.startsWith("striped"))) {
+      comboBonusPts = getSpecialComboBonus(900);
       showCombo("GIANT BLAST! 💥");
       playLaserSound();
       playExplosionSound();
@@ -2788,6 +2838,7 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
         }
       }
     } else if (spA === "wrapped" && spB === "wrapped") {
+      comboBonusPts = getSpecialComboBonus(1000);
       showCombo("ULTRA BOOM! 💣");
       playExplosionSound();
       spawnShockwave(r2, c2, "#facc15", 3.6);
@@ -2795,6 +2846,7 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
         for (let dc = -2; dc <= 2; dc++) addCoord(r2 + dr, c2 + dc);
       }
     } else if (spA === "fish" && spB === "fish") {
+      comboBonusPts = getSpecialComboBonus(650);
       showCombo("TRIPLE ROCKET! 🚀");
       playRocketSound();
       const targets = pickSmartTargets(3, toDestroy);
@@ -2805,6 +2857,7 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
       await sleep(250);
       if (runId !== activeRunId) return true;
     } else if (spA === "fish" || spB === "fish") {
+      comboBonusPts = getSpecialComboBonus(800);
       const otherSp = spA === "fish" ? spB : spA;
       showCombo("ROCKET BLAST! 🚀");
       playRocketSound();
@@ -2835,6 +2888,12 @@ async function handleSpecialSwapCombo(r1, c1, r2, c2, cellA, cellB, runId) {
     }
   } else {
     return false;
+  }
+
+  if (comboBonusPts > 0) {
+    score += comboBonusPts;
+    spawnParticles(r2, c2, "#fde047", `+${comboBonusPts.toLocaleString("id-ID")}`, 6);
+    updateMissionUI();
   }
 
   await destroySetWithChainReaction(toDestroy, 2, runId);
@@ -3125,6 +3184,7 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
     triggerBoardShake();
   }
 
+  const hasSpecialBlast = hadLaser || hadBomb || hadRocket || hadColorBomb;
   let totalPointsEarned = 0;
   let labelAnchor = null;
 
@@ -3133,17 +3193,16 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
     const cell = board[r][c];
     if (!cell || cell.type === -1 || cell.type === null || cell.destroying) return;
 
-    const pts = 35 * combo;
-
     if (isObstacleType(cell.type)) {
       hadObstacleHit = true;
       const def = OBSTACLE_DEFS[String(cell.type)];
       cell.hp = (cell.hp || 1) - 1;
-      spawnParticles(r, c, def.color, cell.hp > 0 ? "RETAK!" : `+${def.points}`, 7);
+      const obsPts = cell.hp > 0 ? getObstacleHitPoints(25) : getObstacleDestroyPoints(def.points);
+      spawnParticles(r, c, def.color, cell.hp > 0 ? `RETAK! +${obsPts}` : `+${obsPts.toLocaleString("id-ID")}`, 7);
 
       if (cell.hp > 0) {
         cell.justHit = true;
-        score += 25;
+        score += obsPts;
       } else {
         const obsSvg = buildObstacleSvg(cell.type, 1);
         flyCollectToHud(r, c, obsSvg);
@@ -3151,21 +3210,26 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
         cell.jelly = false;
         cell.special = null;
         cell.destroying = true;
-        score += def.points;
+        score += obsPts;
       }
       return;
     }
 
+    const pts = getTileClearPoints(cell.special, combo, hasSpecialBlast);
     const color = PARTICLE_COLORS[cell.type] || "#ffffff";
     if (levelConfig.type === "collect" && cell.type === levelConfig.targetCandy) {
       collectedCount++;
       flyCollectToHud(r, c, buildCandySvg(cell.type, null));
     }
 
-    if (!labelAnchor) labelAnchor = { r, c, color };
+    if (cell.special) {
+      labelAnchor = { r, c, color: "#fde047" };
+    } else if (!labelAnchor) {
+      labelAnchor = { r, c, color };
+    }
 
     const wasWrapped = cell.special === "wrapped";
-    spawnParticles(r, c, color, null, 6);
+    spawnParticles(r, c, color, null, cell.special ? 8 : 6);
 
     if (wasWrapped) {
       cell.special = "wrapped_armed";
@@ -3180,7 +3244,13 @@ async function destroySetWithChainReaction(coordSet, combo, runId) {
 
   if (hadObstacleHit) playCrackSound();
   if (labelAnchor && totalPointsEarned > 0) {
-    spawnParticles(labelAnchor.r, labelAnchor.c, labelAnchor.color, `+${totalPointsEarned}`, 2);
+    spawnParticles(
+      labelAnchor.r,
+      labelAnchor.c,
+      labelAnchor.color,
+      `+${totalPointsEarned.toLocaleString("id-ID")}`,
+      2
+    );
   }
 
   updateMissionUI();
@@ -3247,8 +3317,14 @@ async function processMatchesCascade(matchData, combo, runId) {
         board[sp.r][sp.c].ice = false;
         board[sp.r][sp.c].jelly = false;
         spawnShockwave(sp.r, sp.c, "#ffffff", 1.25);
+        const spawnBonus = getSpecialSpawnBonus(sp.special, combo);
+        if (spawnBonus > 0) {
+          score += spawnBonus;
+          spawnParticles(sp.r, sp.c, "#fde047", `+${spawnBonus.toLocaleString("id-ID")}`, 4);
+        }
       }
     });
+    updateMissionUI();
     syncBoardDOM();
     await sleep(155);
     if (runId !== activeRunId) return;
@@ -3989,7 +4065,8 @@ async function checkGameState(runId) {
     clearBoardSession();
 
     const remainingMoves = Math.max(0, moves);
-    const bonus = remainingMoves * 60;
+    const perMoveBonus = getMoveBonusPoints();
+    const bonus = remainingMoves * perMoveBonus;
 
     if (remainingMoves > 0) {
       showCombo("BONUS LANGKAH! ✨");
@@ -4007,7 +4084,7 @@ async function checkGameState(runId) {
         const target = candyCells[i % Math.max(1, candyCells.length)];
         if (target) {
           const color = PARTICLE_COLORS[i % PARTICLE_COLORS.length];
-          spawnParticles(target.r, target.c, color, "+60", 6);
+          spawnParticles(target.r, target.c, color, `+${perMoveBonus.toLocaleString("id-ID")}`, 6);
           spawnShockwave(target.r, target.c, color, 1.3);
         }
         playBonusTickSound(i);
@@ -4637,11 +4714,12 @@ async function handleBoosterTileClick(r, c) {
       playExplosionSound();
       const def = OBSTACLE_DEFS[String(cell.type)];
       cell.hp = (cell.hp || 1) - 1;
-      spawnParticles(r, c, def.color, cell.hp > 0 ? "RETAK!" : `+${def.points}`, 10);
+      const obsPts = cell.hp > 0 ? getObstacleHitPoints(35) : getObstacleDestroyPoints(def.points);
+      spawnParticles(r, c, def.color, cell.hp > 0 ? `RETAK! +${obsPts}` : `+${obsPts.toLocaleString("id-ID")}`, 10);
 
       if (cell.hp > 0) {
         cell.justHit = true;
-        score += 35;
+        score += obsPts;
         updateMissionUI();
         syncBoardDOM();
         await sleep(215);
@@ -4652,7 +4730,7 @@ async function handleBoosterTileClick(r, c) {
         cell.jelly = false;
         cell.special = null;
         cell.destroying = true;
-        score += def.points;
+        score += obsPts;
         updateMissionUI();
         syncBoardDOM();
         await sleep(215);

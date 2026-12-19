@@ -1331,11 +1331,13 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val toDestroy = linkedSetOf<GridPos>()
+        var comboBonusPts = 0
         fun addCoord(r: Int, c: Int) {
             if (isValidCell(r, c)) toDestroy.add(GridPos(r, c))
         }
 
         if (spA == SpecialType.BOMB && spB == SpecialType.BOMB) {
+            comboBonusPts = ScoreRules.getSpecialComboBonus(1800, currentLevel)
             showComboToast("MEGA NOVA!")
             sound.playColorBomb()
             sound.playExplosion()
@@ -1350,6 +1352,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             val targetColor = other.type
             val inherited = other.special
 
+            comboBonusPts = ScoreRules.getSpecialComboBonus(if (inherited != SpecialType.NONE) 1200 else 650, currentLevel)
             addCoord(bombPos.r, bombPos.c)
             showComboToast(if (inherited != SpecialType.NONE) "SUPER COLOR COMBO!" else "COLOR BOMB!")
             sound.playColorBomb()
@@ -1384,6 +1387,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
 
             when {
                 aStriped && bStriped -> {
+                    comboBonusPts = ScoreRules.getSpecialComboBonus(550, currentLevel)
                     showComboToast("CROSS LASER!")
                     sound.playLaser()
                     spawnShockwave(r2, c2, Color(0xFF38BDF8), 2.0f)
@@ -1395,6 +1399,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 (aStriped && spB == SpecialType.WRAPPED) || (spA == SpecialType.WRAPPED && bStriped) -> {
+                    comboBonusPts = ScoreRules.getSpecialComboBonus(900, currentLevel)
                     showComboToast("GIANT BLAST!")
                     sound.playLaser()
                     sound.playExplosion()
@@ -1409,6 +1414,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 spA == SpecialType.WRAPPED && spB == SpecialType.WRAPPED -> {
+                    comboBonusPts = ScoreRules.getSpecialComboBonus(1000, currentLevel)
                     showComboToast("ULTRA BOOM!")
                     sound.playExplosion()
                     spawnShockwave(r2, c2, Color(0xFFFACC15), 3.6f)
@@ -1417,6 +1423,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
                 spA == SpecialType.FISH && spB == SpecialType.FISH -> {
+                    comboBonusPts = ScoreRules.getSpecialComboBonus(650, currentLevel)
                     showComboToast("TRIPLE ROCKET!")
                     sound.playRocket()
                     val targets = pickSmartTargets(3, toDestroy)
@@ -1428,6 +1435,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                     if (runId != activeRunId) return true
                 }
                 spA == SpecialType.FISH || spB == SpecialType.FISH -> {
+                    comboBonusPts = ScoreRules.getSpecialComboBonus(800, currentLevel)
                     val otherSp = if (spA == SpecialType.FISH) spB else spA
                     showComboToast("ROCKET BLAST!")
                     sound.playRocket()
@@ -1463,6 +1471,11 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         } else return false
+
+        if (comboBonusPts > 0) {
+            score += comboBonusPts
+            spawnParticles(r2.toFloat(), c2.toFloat(), Color(0xFFFDE047), "+${fmtScore(comboBonusPts)}", 6)
+        }
 
         destroySetWithChainReaction(toDestroy, 2, runId)
         return true
@@ -1557,6 +1570,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             shakeEpoch++
         }
 
+        val hasSpecialBlast = hadLaser || hadBomb || hadRocket || hadColorBomb
         val grid = copyBoardWithoutMotion(board)
         var totalPts = 0
         var anchor: Pair<GridPos, Color>? = null
@@ -1573,33 +1587,42 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                     -4 -> Color(0xFFFB923C)
                     else -> Color(0xFF94A3B8)
                 }
-                val ptsObs = when (cell.type) {
-                    -2 -> 55
-                    -3 -> 50
-                    -4 -> 75
-                    else -> 110
-                }
                 val newHp = max(0, cell.hp - 1)
-                spawnParticles(pos.r.toFloat(), pos.c.toFloat(), obsColor, if (newHp > 0) "RETAK!" else "+$ptsObs", 6)
+                val obsPts = if (newHp > 0) {
+                    ScoreRules.getObstacleHitPoints(25, currentLevel)
+                } else {
+                    ScoreRules.getObstacleDestroyPoints(cell.type, currentLevel)
+                }
+                spawnParticles(
+                    pos.r.toFloat(),
+                    pos.c.toFloat(),
+                    obsColor,
+                    if (newHp > 0) "RETAK! +${fmtScore(obsPts)}" else "+${fmtScore(obsPts)}",
+                    6
+                )
                 if (newHp > 0) {
                     grid[pos.r][pos.c] = cell.copy(hp = newHp, justHit = true)
-                    score += 25
+                    score += obsPts
                 } else {
                     grid[pos.r][pos.c] = cell.copy(hp = 0, destroying = true, special = SpecialType.NONE)
-                    score += ptsObs
+                    score += obsPts
                     spawnFlyingCollect(pos.r.toFloat(), pos.c.toFloat(), candyType = -1, obstacleType = cell.type)
                 }
                 continue
             }
 
-            val pts = 35 * combo
+            val pts = ScoreRules.getTileClearPoints(cell.special, combo, hasSpecialBlast, currentLevel)
             val color = particlePalette.getOrElse(cell.type) { Color.White }
             if (levelConfig.type == "collect" && cell.type == levelConfig.targetCandy) {
                 collectedCount++
                 spawnFlyingCollect(pos.r.toFloat(), pos.c.toFloat(), candyType = cell.type, obstacleType = 0)
             }
-            if (anchor == null) anchor = pos to color
-            spawnParticles(pos.r.toFloat(), pos.c.toFloat(), color, null, 5)
+            if (cell.special != SpecialType.NONE) {
+                anchor = pos to Color(0xFFFDE047)
+            } else if (anchor == null) {
+                anchor = pos to color
+            }
+            spawnParticles(pos.r.toFloat(), pos.c.toFloat(), color, null, if (cell.special != SpecialType.NONE) 8 else 5)
 
             grid[pos.r][pos.c] = if (cell.special == SpecialType.WRAPPED) {
                 cell.copy(special = SpecialType.WRAPPED_ARMED, spawnSpecial = true)
@@ -1612,7 +1635,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
 
         if (hadObstacleHit) sound.playCrack()
         anchor?.let { (p, col) ->
-            if (totalPts > 0) spawnParticles(p.r.toFloat(), p.c.toFloat(), col, "+$totalPts", 2)
+            if (totalPts > 0) spawnParticles(p.r.toFloat(), p.c.toFloat(), col, "+${fmtScore(totalPts)}", 2)
         }
 
         syncObstacleCountsFromBoard(grid)
@@ -1655,6 +1678,11 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                         spawnSpecial = true
                     )
                     spawnShockwave(sp.r, sp.c, Color.White, 1.25f)
+                    val spawnBonus = ScoreRules.getSpecialSpawnBonus(sp.special, combo, currentLevel)
+                    if (spawnBonus > 0) {
+                        score += spawnBonus
+                        spawnParticles(sp.r.toFloat(), sp.c.toFloat(), Color(0xFFFDE047), "+${fmtScore(spawnBonus)}", 4)
+                    }
                 }
             }
             publishBoard(g, MotionKind.NONE)
@@ -2105,18 +2133,28 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                         sound.playExplosion()
                         val newHp = max(0, cell.hp - 1)
                         val obsColor = Color(0xFFFBBF24)
-                        val pts = 75
-                        spawnParticles(r.toFloat(), c.toFloat(), obsColor, if (newHp > 0) "RETAK!" else "+$pts", 8)
+                        val obsPts = if (newHp > 0) {
+                            ScoreRules.getObstacleHitPoints(35, currentLevel)
+                        } else {
+                            ScoreRules.getObstacleDestroyPoints(cell.type, currentLevel)
+                        }
+                        spawnParticles(
+                            r.toFloat(),
+                            c.toFloat(),
+                            obsColor,
+                            if (newHp > 0) "RETAK! +${fmtScore(obsPts)}" else "+${fmtScore(obsPts)}",
+                            8
+                        )
                         val g = copyBoardWithoutMotion(board)
                         if (newHp > 0) {
                             g[r][c] = cell.copy(hp = newHp, justHit = true)
-                            score += 35
+                            score += obsPts
                             syncObstacleCountsFromBoard(g)
                             publishBoard(g, MotionKind.NONE)
                             delay(215L)
                         } else {
                             g[r][c] = cell.copy(hp = 0, destroying = true)
-                            score += pts
+                            score += obsPts
                             spawnFlyingCollect(r.toFloat(), c.toFloat(), candyType = -1, obstacleType = cell.type)
                             syncObstacleCountsFromBoard(g)
                             publishBoard(g, MotionKind.NONE)
@@ -2254,7 +2292,8 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             storage.clearBoardSession()
 
             val remMoves = max(0, moves)
-            val bonus = remMoves * 60
+            val perMoveBonus = ScoreRules.getMoveBonusPoints(currentLevel)
+            val bonus = remMoves * perMoveBonus
             if (remMoves > 0) {
                 showComboToast("BONUS LANGKAH!")
                 val candies = mutableListOf<GridPos>()
@@ -2269,7 +2308,7 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
                     if (runId != activeRunId) return
                     candies.getOrNull(i % max(1, candies.size))?.let { p ->
                         val col = particlePalette[i % particlePalette.size]
-                        spawnParticles(p.r.toFloat(), p.c.toFloat(), col, "+60", 6)
+                        spawnParticles(p.r.toFloat(), p.c.toFloat(), col, "+${fmtScore(perMoveBonus)}", 6)
                         spawnShockwave(p.r, p.c, col, 1.3f)
                     }
                     sound.playBonusTick(i)
@@ -2408,6 +2447,9 @@ class Match3ViewModel(application: Application) : AndroidViewModel(application) 
             comboToastText = null
         }
     }
+
+    private fun fmtScore(v: Int): String =
+        java.text.NumberFormat.getNumberInstance(Locale("id", "ID")).format(v)
 
     private fun spawnParticles(gridR: Float, gridC: Float, color: Color, label: String? = null, count: Int = 5) {
         val now = System.nanoTime()

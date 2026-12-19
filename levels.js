@@ -13,7 +13,7 @@ const CUSTOM_LEVELS = {
     moves: 24,
     candyTypes: 4,
     type: "score",
-    targetScore: 900,
+    targetScore: 1200,
     holes: []
   },
   2: {
@@ -68,7 +68,7 @@ function getLevelConfig(lvl) {
     candyTypes: candyCount,
     holes,
     type: missionType,
-    targetScore: 800 + (lvl - 1) * 260,
+    targetScore: Math.round(((1000 + (lvl - 1) * 320) * (1 + Math.max(0, lvl - 1) * 0.08)) / 50) * 50,
     targetCandy: lvl % candyCount,
     targetCandyCount: Math.min(28, 12 + Math.floor(lvl * 0.7)),
     iceCount: missionType === "ice" ? Math.min(12, 5 + Math.floor(lvl * 0.5)) : 0,

@@ -61,10 +61,10 @@ jobs:
           VER_NAME=$(grep -E "versionName\s*=" android/app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
           cat > apk-version.json <<EOF
           {
-            "versionCode": ${VER_CODE:-4},
-            "versionName": "${VER_NAME:-1.0.3}",
+            "versionCode": ${VER_CODE:-5},
+            "versionName": "${VER_NAME:-1.0.4}",
             "apkUrl": "https://github.com/indragunawan12/mygame/releases/download/latest-apk/MyGame.apk",
-            "notes": "Perbaikan glitch animasi pada gerakan pertama di papan serta peningkatan keandalan update & instalasi APK langsung dari aplikasi."
+            "notes": "Skor item spesial (Laser, Roket, Bom, Bola Pelangi) & kombinasi spesial kini jauh lebih besar, plus skala skor & target otomatis naik mengikuti level!"
           }
           EOF
 

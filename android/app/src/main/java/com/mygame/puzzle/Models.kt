@@ -157,7 +157,7 @@ object LevelsRepository {
                 moves = 24,
                 candyTypes = 4,
                 type = "score",
-                targetScore = 900
+                targetScore = 1200
             )
             2 -> LevelConfig(
                 level = 2,
@@ -212,7 +212,7 @@ object LevelsRepository {
                     moves = baseMoves,
                     candyTypes = candyCount,
                     type = missionType,
-                    targetScore = 800 + (lvl - 1) * 260,
+                    targetScore = ScoreRules.getDefaultTargetScore(lvl),
                     targetCandy = lvl % candyCount,
                     targetCandyCount = min(28, 12 + (lvl * 0.7).toInt()),
                     iceCount = if (missionType == "ice") min(12, 5 + (lvl * 0.5).toInt()) else 0,
@@ -235,7 +235,7 @@ object LevelsRepository {
     }
 
     fun getStarThresholds(lvl: Int, cfg: LevelConfig?): Triple<Int, Int, Int> {
-        val base = cfg?.targetScore ?: (800 + (lvl - 1) * 260)
+        val base = cfg?.targetScore ?: ScoreRules.getDefaultTargetScore(lvl)
         return Triple(
             (base * 0.55).roundToInt(),
             (base * 0.95).roundToInt(),
@@ -251,4 +251,55 @@ object LevelsRepository {
             else -> 1
         }
     }
+}
+
+object ScoreRules {
+    fun getLevelMultiplier(lvl: Int): Double = 1.0 + max(0, lvl - 1) * 0.15
+
+    fun getDefaultTargetScore(lvl: Int): Int {
+        val raw = (1000.0 + (lvl - 1) * 320.0) * (1.0 + max(0, lvl - 1) * 0.08)
+        return (raw / 50.0).roundToInt() * 50
+    }
+
+    fun getTileClearPoints(special: SpecialType, combo: Int, hasSpecialBlast: Boolean, lvl: Int): Int {
+        val base = when (special) {
+            SpecialType.STRIPED_H, SpecialType.STRIPED_V -> 220
+            SpecialType.FISH -> 240
+            SpecialType.WRAPPED -> 180
+            SpecialType.WRAPPED_ARMED -> 260
+            SpecialType.BOMB -> 500
+            SpecialType.NONE -> if (hasSpecialBlast) 60 else 35
+        }
+        return (base * combo * getLevelMultiplier(lvl)).roundToInt()
+    }
+
+    fun getSpecialSpawnBonus(special: SpecialType, combo: Int, lvl: Int): Int {
+        val base = when (special) {
+            SpecialType.STRIPED_H, SpecialType.STRIPED_V -> 120
+            SpecialType.FISH -> 150
+            SpecialType.WRAPPED -> 200
+            SpecialType.BOMB -> 350
+            else -> 0
+        }
+        return (base * combo * getLevelMultiplier(lvl)).roundToInt()
+    }
+
+    fun getSpecialComboBonus(basePoints: Int, lvl: Int): Int =
+        (basePoints * getLevelMultiplier(lvl)).roundToInt()
+
+    fun getObstacleBasePoints(obsType: Int): Int = when (obsType) {
+        -2 -> 55
+        -3 -> 50
+        -4 -> 75
+        else -> 110
+    }
+
+    fun getObstacleHitPoints(basePoints: Int, lvl: Int): Int =
+        (basePoints * getLevelMultiplier(lvl)).roundToInt()
+
+    fun getObstacleDestroyPoints(obsType: Int, lvl: Int): Int =
+        (getObstacleBasePoints(obsType) * getLevelMultiplier(lvl)).roundToInt()
+
+    fun getMoveBonusPoints(lvl: Int): Int =
+        ((60.0 * getLevelMultiplier(lvl)) / 5.0).roundToInt() * 5
 }
